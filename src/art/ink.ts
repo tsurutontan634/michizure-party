@@ -232,14 +232,8 @@ let guard: [CanvasRenderingContext2D, CanvasRenderingContext2D] | null = null;
  */
 export function bakedAlive(deep = false): boolean {
   if (!guard) {
-    const mk = (cpu: boolean): CanvasRenderingContext2D => {
-      const cv = document.createElement('canvas');
-      cv.width = cv.height = 2;
-      const c = cv.getContext('2d', { willReadFrequently: cpu })!;
-      c.fillRect(0, 0, 2, 2);
-      return c;
-    };
-    guard = [mk(true), mk(calm)];
+    stand();
+    return true;
   }
   const [a, b] = guard;
   let n = 0;
@@ -252,8 +246,20 @@ export function bakedAlive(deep = false): boolean {
   } catch {
     // 失われている間は読めないことがある
   }
-  if (!n) guard = null;
+  // すぐに立て直す。空けておくと、続けて2回消えたときに、2回目に気づけない
+  if (!n) stand();
   return n > 0;
+}
+/** 見張りを立てる */
+function stand(): void {
+  const mk = (cpu: boolean): CanvasRenderingContext2D => {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 2;
+    const c = cv.getContext('2d', { willReadFrequently: cpu })!;
+    c.fillRect(0, 0, 2, 2);
+    return c;
+  };
+  guard = [mk(true), mk(calm)];
 }
 /** 論理サイズ w×h の canvas を px 倍の細かさで作り、draw で1回だけ描く。貼るときは drawImage(cv, x, y, w, h) */
 export function bake(w: number, h: number, px: number, draw: (c: CanvasRenderingContext2D) => void): HTMLCanvasElement {
@@ -356,11 +362,22 @@ export function pattern(c: CanvasRenderingContext2D, kind: PatternKind, color: s
       }
     }
   }
-  p = c.createPattern(cv, 'repeat')!;
+  const made = tiled(c, cv);
+  // 画面が描けない間(GPU の立て直し中など)は、柄を作れない。落ちずに、薄い色で塗っておき、次のコマでまた試す
+  if (!made) return fade(color, 0.3) as unknown as CanvasPattern;
+  p = made;
   p.setTransform(new DOMMatrix([(w * scale) / cw, 0, 0, (h * scale) / ch, 0, 0]));
   if (patterns.size > 200) patterns.clear();
   patterns.set(key, p);
   return p;
+}
+/** くり返しの塗りを作る。作れなければ null */
+export function tiled(c: CanvasRenderingContext2D, cv: HTMLCanvasElement): CanvasPattern | null {
+  try {
+    return c.createPattern(cv, 'repeat');
+  } catch {
+    return null;
+  }
 }
 
 // ---- 切り絵の塗り ----

@@ -1,16 +1,17 @@
 // 画面の割り付け。盤面はいつも 540x600 の比のまま、縦持ちなら上に、横持ちなら真ん中に置く。
 // 操作の場所は、縦なら盤面の下、横なら盤面の両脇。どちらも、指が盤面を隠さない。
 import { BH, BW } from '../core/types.ts';
+import { drawLevel } from './keep.ts';
 
 export interface Box { x: number; y: number; w: number; h: number }
 /** 描く細かさの上限。描くのが遅い端末では、2 → 1.5 と下げる */
-const SHARP = [2.5, 2, 1.5, 1.25];
+const SHARP = [2.5, 2, 1.5, 1.25, 1];
 
 export class Stage {
   readonly root = document.getElementById('stage') as HTMLElement;
   /** 操作の場所(画面全体)。この上に盤面を重ねる */
-  readonly under = document.getElementById('pad') as HTMLCanvasElement;
-  readonly board = document.getElementById('board') as HTMLCanvasElement;
+  under = document.getElementById('pad') as HTMLCanvasElement;
+  board = document.getElementById('board') as HTMLCanvasElement;
   /** 画面全体(安全な範囲)・盤面・操作の場所(縦なら下の1つ、横なら左右の2つ)。どれも CSS px、#stage の左上から */
   w = 0;
   h = 0;
@@ -72,7 +73,10 @@ export class Stage {
     this.size();
   }
   private size(): void {
-    this.dpr = Math.min(devicePixelRatio || 1, SHARP[this.level]);
+    // 大きな窓では、画素の数に上限を置く(CPU で描く機械では、少なめ)
+    const top = drawLevel() > 1 ? 1.5e6 : 3e6;
+    const fine = (q: { w: number; h: number }, dpr: number): number => Math.min(dpr, Math.sqrt(top / Math.max(1, q.w * q.h)));
+    this.dpr = fine(this.b, Math.min(devicePixelRatio || 1, SHARP[this.level]));
     const put = (c: HTMLCanvasElement, q: Box, dpr: number): void => {
       c.style.left = q.x + 'px';
       c.style.top = q.y + 'px';
@@ -83,16 +87,31 @@ export class Stage {
       if (c.width !== w || c.height !== h) (c.width = w), (c.height = h); // 代入だけで絵が消えるので、変わったときだけ
     };
     put(this.board, this.b, this.dpr);
-    put(this.under, { x: 0, y: 0, w: this.w, h: this.h }, Math.min(this.dpr, 2));
+    put(this.under, { x: 0, y: 0, w: this.w, h: this.h }, fine({ w: this.w, h: this.h }, Math.min(this.dpr, 2)));
     this.no++;
+  }
+  /** 2枚の canvas を新しい物に取りかえる(一度決まった描き方は、同じ canvas では替えられないため) */
+  renew(): void {
+    const swap = (old: HTMLCanvasElement): HTMLCanvasElement => {
+      const cv = old.cloneNode(false) as HTMLCanvasElement;
+      cv.width = cv.height = 1;
+      old.replaceWith(cv);
+      old.width = old.height = 0;
+      return cv;
+    };
+    this.under = swap(this.under);
+    this.board = swap(this.board);
+    this.size();
   }
   /** 描くのが追いつかないとき、細かさを1段下げる。もう下げられなければ false */
   coarser(): boolean {
     if (this.level >= SHARP.length - 1) return false;
     const was = this.dpr;
-    while (this.level < SHARP.length - 1 && Math.min(devicePixelRatio || 1, SHARP[this.level]) >= was) this.level++;
-    this.size();
-    return true;
+    while (this.level < SHARP.length - 1 && this.dpr >= was) {
+      this.level++;
+      this.size();
+    }
+    return this.dpr < was;
   }
   /** 画面の点 → 盤面の座標 */
   toBoard(x: number, y: number): { x: number; y: number } {

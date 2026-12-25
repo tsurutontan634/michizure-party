@@ -1,6 +1,6 @@
 // 文字と枠。紙・木・のれんの部品で、題名・一時停止・結果などの画面を組み立てる。
 // 影は左上からの光で、右下へずらした平らな面だけで付ける(ぼかしは使わない。重いうえに切り絵に見えなくなる)。
-import { PAL, addRoundRect, bake, fade, hash, mix, pattern, roundRect, whenLost } from './ink.ts';
+import { PAL, addRoundRect, bake, fade, hash, mix, pattern, roundRect, tiled, whenLost } from './ink.ts';
 import { SEAT_COL } from './ink.ts';
 import type { Seat } from './ink.ts';
 
@@ -456,7 +456,9 @@ function washi(c: Ctx): CanvasPattern {
         }
     }
   });
-  washiP = c.createPattern(cv, 'repeat')!;
+  const made = tiled(c, cv);
+  if (!made) return 'rgba(0,0,0,0)' as unknown as CanvasPattern;
+  washiP = made;
   washiP.setTransform(new DOMMatrix([S / cv.width, 0, 0, S / cv.height, 0, 0]));
   return washiP;
 }

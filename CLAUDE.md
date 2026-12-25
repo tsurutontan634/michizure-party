@@ -28,6 +28,8 @@
 - 秘密(その人だけの情報)は盤面には入っているが、描くのは `v.me` の画面だけ。
 - 音: 全員に共通の音は `v.loud` の端末(ふつうは親)だけ、自分の動きの音は自分の端末だけ(`kit.ts` の `snd`)。
 
+- **描いた絵は、ブラウザに消されることがある**(GPU の立て直し。実際にパソコンで、画面が黒くなりちらついた)。canvas に作り置きする所は、必ず `whenLost(() => 捨てる)` を添える。柄は `createPattern` が null を返すことがあるので `pattern()` を通す。見張りと立て直しは `client.ts` の `paint`、描き方の段(パソコンは、はじめから CPU で描く)は `keep.ts`。
+
 ## 確かめ方
 | 命令 | 中身 |
 |---|---|
@@ -37,6 +39,7 @@
 | `node tools/stall-shot.mjs <id> --out a.png --at 0,300,9999` | 屋台を機械に遊ばせて、スマホの形で撮る |
 | `node tools/build.mjs --dev --out tmp/dev.html` → `node tools/shot.mjs ...` | 画面を撮る(使い方はファイルの先頭) |
 | `node tests/e2e-room.mjs` | 本物のブラウザ4台で、部屋・途中抜け・読み込み直し(約1分) |
+| `node tests/e2e-lost.mjs --part 0/2`(と `1/2`) | 作り置きの絵をわざと全部消して、どの場面でも元の絵に戻るか |
 
 公開は `node tools/build.mjs` で直下の `index.html` を書き出して、main へ push。版が違う人とは一緒に遊べない(中身から版番号を作っている)。
 本物のスマホ(iPhone の Safari、Android の Chrome)でしか分からないこと: 音の出だし、画面が消えないか、指の取りこぼし、描く速さ。

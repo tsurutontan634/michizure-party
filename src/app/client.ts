@@ -1,5 +1,5 @@
 // 画面側の中心。通信(Party)が進める盤面を受け取り、描いて、鳴らして、指を渡す。盤面は書き換えない。
-import { bake, bakedAlive, forgetBaked, lostNo, pattern } from '../art/ink.ts';
+import { bake, bakedAlive, forgetBaked, lostNo, pattern, resetPen } from '../art/ink.ts';
 import { createParts } from '../art/parts.ts';
 import { callout, loadFonts, logo, panel, stamp, text, wipe } from '../art/ui.ts';
 import { audio } from '../audio/index.ts';
@@ -14,6 +14,7 @@ import { STALLS, stallOf } from '../stalls/index.ts';
 import { PAL, banner, clearPops, fade, fair, hero, pop, seatCol, snd } from '../stalls/kit.ts';
 import { drawControls } from './controls.ts';
 import { Demo } from './demo.ts';
+import { drawLevel, firmer } from './keep.ts';
 import { prefs, savePrefs } from './prefs.ts';
 import { drawQr, qr } from './qr.ts';
 import * as scenes from './scenes.ts';
@@ -22,6 +23,7 @@ import { askMe, closeSheet, sheet, sheetOpen, tell, toggle, button as htmlButton
 import { Stage } from './stage.ts';
 import { hideTitle, showTitle } from './title.ts';
 import { Touch } from './touch.ts';
+import type { Hit } from './touch.ts';
 import { Ui } from './ui.ts';
 
 declare const __DEV__: boolean;
@@ -36,8 +38,16 @@ export class Client {
   room: Room | null = null;
   solo = false;
   readonly v: View;
-  private readonly c: CanvasRenderingContext2D;
-  private readonly u: CanvasRenderingContext2D;
+  private c!: CanvasRenderingContext2D;
+  private u!: CanvasRenderingContext2D;
+  /** 描いたコマの数と、作り置きの絵を念入りに確かめるコマ */
+  private drawn = 0;
+  private deepAt = 30;
+  private lostAt = -9999;
+  private shownAt = 0;
+  private darkAt = 0;
+  private trips = 0;
+  private errs = 0;
   private last = 0;
   private shakeAt = 0;
   private sceneNo = -1;
@@ -58,8 +68,7 @@ export class Client {
   manual = false;
 
   constructor() {
-    this.c = this.st.board.getContext('2d', { alpha: false })!;
-    this.u = this.st.under.getContext('2d', { alpha: false })!;
+    this.openCanvas();
     this.v = {
       c: this.c, w: BW, h: BH, px: 1, me: -1, loud: true, bots: [true, true, true, true], time: 0, dt: 1 / 60, a: 1, parts: createParts(), names: ['タビ', 'ミチ', 'ヅレ', 'ナサケ'],
       looks: [0, 1, 2, 3].map(() => ({ hat: 0, color: 0 })), shake: (n) => (this.shakeAt = Math.max(this.shakeAt, n)),
@@ -69,6 +78,8 @@ export class Client {
       if (document.hidden) this.hiddenAt = Date.now();
       else {
         if (Date.now() - this.hiddenAt > 10000 || !bakedAlive(true)) forgetBaked(); // 裏へ回っている間に、作り置きの絵が空になる機種がある
+        this.shownAt = performance.now();
+        this.deepAt = this.drawn + 3;
         void this.awake();
       }
     });
@@ -79,6 +90,68 @@ export class Client {
       if (!this.manual) this.frame(t);
     };
     requestAnimationFrame(frame);
+  }
+  /** 描く先を開く。GPU の立て直しで中身が消えたら、知らせが来る(来ないブラウザもあるので、draw でも見張る) */
+  private openCanvas(): void {
+    const soft = drawLevel() > 1;
+    const open = (cv: HTMLCanvasElement): CanvasRenderingContext2D => {
+      cv.addEventListener('contextlost', () => (this.darkAt ||= performance.now()));
+      cv.addEventListener('contextrestored', () => {
+        this.darkAt = 0;
+        this.lostPictures();
+      });
+      return cv.getContext('2d', { alpha: false, willReadFrequently: soft })!;
+    };
+    this.c = open(this.st.board);
+    this.u = open(this.st.under);
+  }
+  /** 描いた絵が、ブラウザに消された。作り置きを捨てて描き直す。くり返す機械では、GPU に頼らない描き方へ替える */
+  private lostPictures(): void {
+    forgetBaked();
+    this.deepAt = this.drawn + 24;
+    const now = performance.now();
+    // 続けて来た知らせは、同じ1回のできごと。裏から戻った直後に消えているのは、機械のせいではない
+    if (now - this.lostAt < 1500 || now - this.shownAt < 3000) return;
+    this.lostAt = now;
+    if (firmer() && drawLevel() > 1) this.renew();
+  }
+  private renew(): void {
+    this.st.renew();
+    this.darkAt = 0;
+    this.openCanvas();
+    this.v.c = this.c;
+    forgetBaked();
+  }
+  /** 1コマ描く。途中でつまずいても、描きかけの絵を見せたままにしない */
+  private paint(): void {
+    // 描く先が消えたまま戻ってこないなら、取りかえる
+    if (this.darkAt && performance.now() - this.darkAt > 1200) {
+      firmer(2);
+      this.renew();
+    }
+    if (this.darkAt) return;
+    this.drawn++;
+    // 作り置きの絵が残っているかを見張る。場面が替わったあとは、念入りに
+    const deep = this.drawn === this.deepAt;
+    if ((deep || this.drawn % 12 === 0) && !bakedAlive(deep)) this.lostPictures();
+    for (let go = 0; go < 2; go++) {
+      try {
+        this.draw();
+        this.trips = 0;
+        return;
+      } catch (e) {
+        if (this.errs++ < 6) console.error(e);
+        // 筆の状態と切り抜きの積み残しを、まとめて捨てる
+        resetPen();
+        for (const cv of [this.st.board, this.st.under]) cv.width = cv.width;
+        if (go === 0) forgetBaked();
+      }
+    }
+    // 描き直しても駄目なら、その回は静かな1枚を出しておく
+    if (++this.trips === 40 && firmer(2)) this.renew();
+    this.c.fillStyle = this.u.fillStyle = '#1d1a36';
+    this.c.fillRect(0, 0, this.st.board.width, this.st.board.height);
+    this.u.fillRect(0, 0, this.st.under.width, this.st.under.height);
   }
   /** 画面が勝手に消えないようにする。裏へ回ると外れるので、操作のたびに頼み直す */
   private async awake(): Promise<void> {
@@ -238,7 +311,7 @@ export class Client {
       p.tick(this.touch.read());
     }
     this.v.parts.update(dt);
-    this.draw();
+    this.paint();
     // 描くのが遅い端末では、細かさを下げる
     const ms = performance.now() - t0;
     this.slow = clamp(this.slow + (ms > 14 ? 1 : -0.25), 0, 200);
@@ -255,6 +328,10 @@ export class Client {
     v.px = k;
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.globalAlpha = 1;
+    c.globalCompositeOperation = 'source-over';
+    // 何かが描けなかったときも、前のコマの残りが積もらないように、毎回まっさらにする
+    c.fillStyle = '#1d1a36';
+    c.fillRect(0, 0, st.board.width, st.board.height);
     const q = this.shakeAt > 0.2 ? this.shakeAt * k : 0;
     c.setTransform(k, 0, 0, k, q * Math.sin(v.time * 91), q * 0.7 * Math.cos(v.time * 77));
     c.lineCap = 'butt';
@@ -344,6 +421,7 @@ export class Client {
   /** 場面が替わった */
   private newScene(w: World): void {
     this.sceneNo = w.n;
+    this.deepAt = this.drawn + 24;
     this.v.parts.clear();
     clearPops();
     const s = w.scene;
@@ -354,12 +432,26 @@ export class Client {
   }
 
   // ───────── 盤面の外 ─────────
+  /** 前に描いた「盤面の外」と同じなら、描き直さない(紙が広いので、毎コマ描くと機械が熱くなる) */
+  private underOf = '';
+  private underHits: Hit[] = [];
   private drawUnder(): void {
-    const { u, st } = this;
+    const { u, st, touch } = this;
+    const p = this.room;
+    const s = p?.ready ? p.world.scene : null;
+    const hot = s?.t === 'play' && s.ph === 'play' ? (stallOf(s.id)?.hot?.(s.m, this.v.me) ?? 0) : 0;
+    const moving = this.curtain > 0 || hot > 0 || s?.t === 'how' || s?.t === 'result';
+    const k3 = touch.stick;
+    const is = [st.no, lostNo, p?.world?.n, s?.t, s?.t === 'play' ? s.ph : '', this.v.me, touch.held, k3 ? [k3.x0, k3.y0, k3.x, k3.y] : '', touch.pressing, sheetOpen()].join('|');
+    if (!moving && is === this.underOf && this.drawn % 30) {
+      touch.hits.push(...this.underHits);
+      return;
+    }
+    this.underOf = moving ? '' : is;
+    const from = touch.hits.length;
     const k = st.under.width / st.w;
-    u.setTransform(k, 0, 0, k, 0, 0);
-    u.globalAlpha = 1;
     this.mat(k);
+    u.setTransform(k, 0, 0, k, 0, 0);
     const b = st.b;
     // 盤面のふち
     u.fillStyle = PAL.woodX;
@@ -368,32 +460,40 @@ export class Client {
       u.fillRect(0, b.y + b.h, st.w, 5);
       if (b.y > 8) u.fillRect(0, b.y - 5, st.w, 5);
     }
-    const p = this.room;
-    if (p?.ready) this.drawPads(p);
+    if (p?.ready) this.drawPads(p, hot);
+    this.underHits = touch.hits.slice(from);
     if (this.curtain) {
       wipe(u, this.curtain, { w: st.w, h: st.h });
-      this.touch.hits = [];
+      touch.hits = [];
+      this.underHits = [];
     }
   }
-  /** 盤面の外の地。藍に麻の葉 */
+  /** 盤面の外の地。藍に麻の葉。紙と同じ画素の数で1回だけ描き、そのまま写す */
   private matOf = '';
   private matCv: HTMLCanvasElement | null = null;
   private mat(k: number): void {
     const { u, st } = this;
+    const { width: w, height: h } = st.under;
     const key = `${st.no} ${lostNo}`;
     if (key !== this.matOf || !this.matCv) {
       this.matOf = key;
       if (this.matCv) this.matCv.width = this.matCv.height = 0;
-      this.matCv = bake(st.w, st.h, k, (c) => {
+      this.matCv = bake(w, h, 1, (c) => {
+        c.scale(k, k);
         c.fillStyle = '#1d1a36';
-        c.fillRect(0, 0, st.w, st.h);
+        c.fillRect(0, 0, st.w + 1, st.h + 1);
         c.fillStyle = pattern(c, 'asanoha', fade(PAL.paperL, 0.045), 1.4);
-        c.fillRect(0, 0, st.w, st.h);
+        c.fillRect(0, 0, st.w + 1, st.h + 1);
       });
     }
-    u.drawImage(this.matCv, 0, 0, st.w, st.h);
+    u.setTransform(1, 0, 0, 1, 0, 0);
+    u.globalAlpha = 1;
+    u.globalCompositeOperation = 'source-over';
+    u.fillStyle = '#1d1a36';
+    u.fillRect(0, 0, w, h);
+    u.drawImage(this.matCv, 0, 0);
   }
-  private drawPads(p: Room): void {
+  private drawPads(p: Room, hot: number): void {
     const { u, st, v } = this;
     const w = p.world;
     const s = w.scene;
@@ -401,7 +501,7 @@ export class Client {
     if (s.t === 'lobby') drawControls(u, st.areas, { ctl: 'move', how: '' }, { ...look, word: this.touch.held, stick: this.touch.stick });
     else if (s.t === 'play' && s.who.includes(v.me)) {
       const d = stallOf(s.id)!;
-      drawControls(u, st.areas, { ctl: d.ctl, how: d.how, btn: d.btnOf?.(s.m, v.me) ?? d.btn }, { ...look, word: this.touch.held, stick: this.touch.stick, hot: s.ph === 'play' ? d.hot?.(s.m, v.me) : 0 });
+      drawControls(u, st.areas, { ctl: d.ctl, how: d.how, btn: d.btnOf?.(s.m, v.me) ?? d.btn }, { ...look, word: this.touch.held, stick: this.touch.stick, hot });
     }
     else if (s.t === 'how' && this.demo) drawControls(u, st.areas, { ctl: this.demo.d.ctl, how: '', btn: this.demo.btn }, { ...look, word: this.demo.word });
     else if (s.t === 'result') {

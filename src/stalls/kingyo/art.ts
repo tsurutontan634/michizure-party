@@ -868,11 +868,11 @@ registerPart('kingyo_pocha', (k, x, y, a) => {
 registerSfx('kingyo_dip', (k) => {
   k.tone({ f: [[0, 300], [0.05, 190], [0.11, 420]], dur: 0.12, vol: 0.7 });
   k.noise({ f: 1500, q: 1, dur: 0.05, vol: 0.3 });
-}, { lv: -2 });
+}, { lv: 5 });
 registerSfx('kingyo_miss', (k) => {
   k.noise({ f: [[0, 900], [0.07, 2600], [0.18, 1100]], q: 0.8, dur: 0.2, vol: 0.6 });
   k.tone({ f: [[0, 420], [0.1, 260]], dur: 0.11, vol: 0.4 });
-}, { lv: -1 });
+}, { lv: 5 });
 // すくった数だけ、音が上へ重なる(rate で数を渡す)
 registerSfx('kingyo_scoop', (k) => {
   const n = Math.max(1, Math.min(5, Math.round((k.rate - 1) / 0.05)));

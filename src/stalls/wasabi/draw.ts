@@ -906,10 +906,10 @@ registerSfx('wasabi_open', (k) => {
 });
 registerSfx('wasabi_munch', (k) => {
   for (const at of [0, 0.11]) k.noise({ kind: 'lp', f: [[0, 900], [0.05, 260]], dur: 0.07, a: 0.01, vol: 0.55, at }), k.tone({ f: [[0, 170], [0.05, 110]], dur: 0.06, vol: 0.4, at });
-}, { lv: -8, vary: 0.08 });
+}, { lv: -2, vary: 0.08 });
 registerSfx('wasabi_sweat', (k) => {
   k.tone({ f: [[0, 1500], [0.05, 900], [0.09, 1250]], dur: 0.1, vol: 0.6 });
-}, { lv: -5 });
+}, { lv: 4 });
 registerSfx('wasabi_fire', (k) => {
   k.noise({ kind: 'lp', f: [[0, 300], [0.09, 2200], [0.6, 500], [0.95, 240]], dur: 0.95, a: 0.04, vol: 1 });
   k.tone({ type: 'sawtooth', f: [[0, 90], [0.1, 190], [0.7, 70]], dur: 0.7, a: 0.03, vol: 0.5, lp: 700 });

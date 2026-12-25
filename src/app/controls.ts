@@ -96,7 +96,7 @@ export function drawControls(c: C2D, areas: readonly Box[], d: Pick<Stall, 'ctl'
       const size = wide ? 15 : 17;
       const ls = d.how ? wrapText(c, d.how, w, size, { weight: 800 }) : [];
       const x = L.x + L.w / 2;
-      text(c, '絵を指でさわる', x, cy - (d.how ? 26 : 0), { size: d.how ? 14 : 18, align: 'center', base: 'middle', color: fade(PAL.paperL, 0.7), max: w });
+      text(c, wide ? '絵を指でさわる' : '上の絵を、指でさわる', x, cy - (d.how ? 26 : 0), { size: d.how ? 14 : 18, align: 'center', base: 'middle', color: fade(PAL.paperL, 0.7), max: w });
       ls.forEach((s, i) => text(c, s, x, cy + i * size * 1.5, { size, weight: 800, align: 'center', base: 'middle', color: PAL.goldL, max: w }));
     }
   }

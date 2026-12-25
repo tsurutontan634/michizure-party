@@ -399,8 +399,11 @@ export class Client {
     const s = w.scene;
     const look = { seat: v.me, t: v.time };
     if (s.t === 'lobby') drawControls(u, st.areas, { ctl: 'move', how: '' }, { ...look, word: this.touch.held, stick: this.touch.stick });
-    else if (s.t === 'play' && s.who.includes(v.me)) drawControls(u, st.areas, stallOf(s.id)!, { ...look, word: this.touch.held, stick: this.touch.stick });
-    else if (s.t === 'how' && this.demo) drawControls(u, st.areas, { ...this.demo.d, how: '' }, { ...look, word: this.demo.word });
+    else if (s.t === 'play' && s.who.includes(v.me)) {
+      const d = stallOf(s.id)!;
+      drawControls(u, st.areas, { ctl: d.ctl, how: d.how, btn: d.btnOf?.(s.m, v.me) ?? d.btn }, { ...look, word: this.touch.held, stick: this.touch.stick, hot: s.ph === 'play' ? d.hot?.(s.m, v.me) : 0 });
+    }
+    else if (s.t === 'how' && this.demo) drawControls(u, st.areas, { ctl: this.demo.d.ctl, how: '', btn: this.demo.btn }, { ...look, word: this.demo.word });
     else if (s.t === 'result') {
       const did = v.me >= 0 && !!s.ready[v.me];
       if (s.k > readyAt(s)) {

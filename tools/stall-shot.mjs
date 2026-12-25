@@ -1,5 +1,6 @@
 // 機械に屋台を遊ばせて、その瞬間をスマホの形で撮る。
 //   node tools/stall-shot.mjs <id> --out a.png --at 0,120,600,1500 [--me 0] [--seed 1] [--lv 1,1,1,1] [--who 0,1,2,3] [--size 393x659] [--px 1] [--cols 4] [--icon]
+//   --demo を付けると、遊び方の見本で流れる場面を6枚撮る(--at --seed --lv は要らない)
 // --at は本番が始まってからのフレーム(60=1秒)。終わりの場面まで見たいときは、大きな数を最後に足す
 import { build } from 'esbuild';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -17,7 +18,8 @@ const nums = (s) => s.split(',').map(Number);
 const id = arg[0];
 const [w, h] = val('--size', '393x659').split('x').map(Number);
 const at = nums(val('--at', '0,60,300,900'));
-const opt = { id, at, me: Number(val('--me', '0')), seed: Number(val('--seed', '1')), lv: nums(val('--lv', '1,1,1,1')), who: nums(val('--who', '0,1,2,3')), w, h, px: Number(val('--px', '1')), cols: Number(val('--cols', String(Math.min(4, at.length)))), icon: arg.includes('--icon') };
+const opt = { id, at, me: Number(val('--me', '0')), seed: Number(val('--seed', '1')), lv: nums(val('--lv', '1,1,1,1')), who: nums(val('--who', '0,1,2,3')), w, h, px: Number(val('--px', '1')), cols: Number(val('--cols', String(Math.min(4, at.length)))), icon: arg.includes('--icon'), demo: arg.includes('--demo') };
+if (opt.demo) opt.cols = 6;
 const dir = mkdtempSync(join(tmpdir(), 'stall-'));
 try {
   const r = await build({ entryPoints: [join(root, 'tools/stall-page.ts')], bundle: true, write: false, format: 'iife', target: 'es2022', logLevel: 'error' });

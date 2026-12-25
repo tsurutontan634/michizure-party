@@ -51,18 +51,22 @@
 ## 絵(draw)と音(onFx)
 - **秘密(その人だけが知っていてよいこと)は `v.me === i` のときだけ描く。** 見本(`v.demo`)では `v.me` の人の画面として描けばよい。`v.me` が -1 のときは、見せてよい物だけを描く。音でも秘密をもらさない(`snd(v, 名前, x, { who: 自分 })` は、本人の端末でだけはっきり鳴る)。
 - 順番: 背景(`fair` か、自分で描いた場面) → `v.parts.draw(c, 'back')` → 物と主役 → `v.parts.draw(c, 'front')` → `drawPops` → 表示(`hudScores` `hudTime` `banner`)。粒は自動では描かれない。
+- `actor` は `stun>0` だと必ず「やられた姿」になる。別の姿にしたいときは `{ act: 'panic' }` などで上書きする。
 - 自分がどれか、すぐ分かること(`mark(v, i, x, y, 78, s.k)`)。4人は色と形で見分ける。色だけに頼らない。
 - 読ませる字は**20以上**(スマホで約14px)。短く。漢字かな交じりの自然な日本語。`text` には縁を付ける。
 - 手ごたえ: 当たった瞬間の止め(3〜6フレーム)、つぶれと伸び、粒、小さな揺れ(自分の事だけ。`v.shake(4〜8)`)、音の高さの変化。**失敗をいちばん面白く描く。** ただし画面を覆う光・長い演出・何度も続く強い光は駄目。
 - 絵は切り紙と和柄(平らな色面、左上からの光、白い紙のふち)。色は `PAL`。1つの屋台に「見せ場の絵」を必ず1つ作る。
 - 動かない重い絵は `bake`(`src/art/ink.ts`)で1回だけ描いて使い回し、`whenLost(() => 捨てる)` を必ず添える。1枚は 2048 四方まで。**`ctx.filter` と `shadowBlur` は使わない**(iPhoneで効かない・重い)。
+- `snd` の `who`: 本人の端末ではっきり鳴る(相手が人なら、ほかの端末では鳴らない。機械の席の音は親の端末で小さく鳴る)。`own: true` を足すと、本人の端末でだけ鳴る(秘密の合図)。渡さなければ、全員に共通の音として親の端末だけで鳴る。
 - 音: 固有の音は `registerSfx('id_名前', (k, o) => ...)`(`src/audio/index.ts`。書き方は `src/audio/sfx.ts` の先頭の数件をまねる)。同じ部屋で4台が鳴るので、`snd` の `who` を必ず正しく付ける。**音が無くても遊べること**(消音の人がいる。合図は必ず絵でも出す)。
 - 出来事の名前は `id_` で始める(`oonawa_hop`)。`fx(名前, x, y, a, b)` の a には、なるべく席を入れる。
 
 ## 登録
-`registerStall<S>({ id, name, how, ctl, btn, unit, music, demo, init, step, result, bot, draw, onFx, awards, icon })`
+`registerStall<S>({ id, name, how, ctl, btn, btnOf, unit, music, demo, init, step, result, bot, draw, onFx, hot, awards, icon })`
 - `name` 8字まで。`how` 1行20字くらい(これと見本だけで分かる言い方)。
 - `demo: { seed, from, len }` 見本に使う場面。本物の盤面を機械(上手)が遊ぶので、いちばん面白くて分かりやすい5秒を選ぶ。
+- `btnOf(s, me)` 役でボタンの字が替わるとき。`hot(s, me)` いま押してほしいボタンを光らせるとき(ビットを返す)。
+- 見本は `node tools/stall-shot.mjs <id> --demo --me 1` で、実際に流れる場面をそのまま撮れる(種・乱数・腕前が `src/app/demo.ts` と同じ)。どの席の人が見ても分かる場面を選ぶ。
 - `awards` 結果に添える一言。茶化すが、けなさない。1人1つまで。毎回出なくてよい。
 - `icon(c, r, t)` 一覧の丸い札の絵。その屋台だと一目で分かる物を1つ、大きく。
 - 最後に `src/stalls/all.ts` に1行足す。
@@ -75,4 +79,5 @@
 | `node tools/stall.ts <id> --fuzz` | でたらめな操作で壊れない、計算し直してもズレない、軽い |
 | `node tools/stall-shot.mjs <id> --out a.png --at 0,120,600,1500,9999 --me 1 --lv 1,1,1,1` | **絵を必ず自分の目で見る。** 実際のスマホの大きさ(393x659)で撮れる。始まり・いちばん忙しい所・失敗の瞬間・決着。小さい機種は `--size 375x553` |
 | `node tools/stall-shot.mjs <id> --out icon.png --icon` | 札の絵 |
+| `node tools/audio-check.mjs <id>` | 屋台が足した音の大きさ(ねらいとの差 ±3dB) |
 | `grep -n "Math\.\(random\|sin\|cos\|pow\|hypot\)\|\*\*\|Date" src/stalls/<id>.ts` | step・bot・init・result の中に無いこと(draw の中はよい) |

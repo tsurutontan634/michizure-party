@@ -256,7 +256,7 @@ export function how(a: App, s: HowScene): void {
   a.demo?.draw(c, x, y, W, v.px);
   // 「見本」の札
   c.save();
-  c.translate(x - 4, y + 22);
+  c.translate(x + 2, y + h - 8);
   c.rotate(-0.12);
   c.fillStyle = PAL.michi;
   c.strokeStyle = PAL.paperL;

@@ -2,6 +2,8 @@
 import './taiko.ts';
 import './wasabi.ts';
 import './hanabi.ts';
+import './gyoretsu.ts';
 import './bake.ts';
 import './oonawa.ts';
+import './bon.ts';
 import './kingyo.ts';

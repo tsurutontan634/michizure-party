@@ -32,6 +32,8 @@ export interface Stall<S = any> {
   ctl: Ctl;
   /** ボタンの字。省くと A=「ジャンプ」。two なら B(左)と A(右) */
   btn?: { A?: string; B?: string };
+  /** 役(鬼と走る人など)でボタンの字が替わる屋台は、こちらで返す。btn より優先 */
+  btnOf?(s: S, me: number): { A?: string; B?: string };
   /** 結果の数の単位。省くと「点」。fmt があればそちら */
   unit?: string;
   fmt?(n: number): string;
@@ -54,6 +56,8 @@ export interface Stall<S = any> {
   draw(v: View, s: S, prev: S): void;
   /** fx で知らせた出来事を、音・言葉・粒に変える */
   onFx?(v: View, name: string, x: number, y: number, a: number, b: number): void;
+  /** 下のボタンを「ここを押せ」と光らせたいとき。me の人に光らせるビット(BTN.A | BTN.B など)を返す。描くだけで、入力には影響しない */
+  hot?(s: S, me: number): number;
   /** 結果の一言。1人1つまで。茶化す */
   awards?(s: S, o: Outcome): Award[];
   /** 一覧の札の絵。(0,0) を中心に、半径 r の丸に収める */

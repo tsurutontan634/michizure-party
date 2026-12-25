@@ -14,7 +14,7 @@ const lcg = (seed: number): (() => number) => {
   let r = (seed * 7919 + 17) >>> 0;
   return () => ((r = (Math.imul(r, 1103515245) + 12345) >>> 0) / 4294967296);
 };
-export interface ShotOpt { id: string; at: number[]; me: number; seed: number; lv: number[]; who: number[]; w: number; h: number; px: number; cols: number; icon?: boolean }
+export interface ShotOpt { id: string; at: number[]; me: number; seed: number; lv: number[]; who: number[]; w: number; h: number; px: number; cols: number; icon?: boolean; demo?: boolean }
 async function run(o: ShotOpt): Promise<string> {
   await loadFonts();
   await document.fonts.ready;
@@ -32,10 +32,16 @@ async function run(o: ShotOpt): Promise<string> {
     return '札の絵';
   }
   const who = o.who;
+  // --demo: 遊び方の見本(src/app/demo.ts)と、同じ種・同じ乱数・同じ腕前で進める
+  let r7 = 7;
+  if (o.demo) {
+    const { seed = 1, from = 0, len = 420 } = d.demo ?? {};
+    o = { ...o, seed, lv: [0, 1, 2, 3].map((i) => (i === o.me ? 2 : 1)), at: [0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => Math.round(from + (len - 1) * k)), cols: 6 };
+  }
   let s = d.init({ who: [...who], seed: o.seed });
   let prev = clone(s);
   const mem: any[] = [{}, {}, {}, {}];
-  const r = lcg(o.seed * 3 + 1);
+  const r = o.demo ? (): number => (r7 = (Math.imul(r7, 1103515245) + 12345) >>> 0) / 4294967296 : lcg(o.seed * 3 + 1);
   let p = [0, 0, 0, 0];
   const parts = createParts();
   let shake = 0;
@@ -78,7 +84,7 @@ async function run(o: ShotOpt): Promise<string> {
     }
     c.setTransform(o.px, 0, 0, o.px, 0, 0);
     const top = (BH * o.w) / BW;
-    drawControls(c, [{ x: 0, y: top, w: o.w, h: o.h - top }], d, { word: p[o.me] ?? 0, seat: o.me as Seat, t: v.time });
+    drawControls(c, [{ x: 0, y: top, w: o.w, h: o.h - top }], { ctl: d.ctl, how: d.how, btn: d.btnOf?.(s, o.me) ?? d.btn }, { hot: d.hot?.(s, o.me), word: p[o.me] ?? 0, seat: o.me as Seat, t: v.time });
   };
   let f = 0;
   let over = '';

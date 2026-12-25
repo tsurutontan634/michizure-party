@@ -75,6 +75,9 @@ export class Demo {
     }
     this.v.a = Math.min(1, this.acc);
   }
+  get btn(): { A?: string; B?: string } | undefined {
+    return this.d.btnOf?.(this.s, this.me) ?? this.d.btn;
+  }
   get ready(): boolean {
     return this.f >= this.from;
   }

@@ -10,6 +10,7 @@ import { SfxPlayer, registerSfx, sfxDef, sfxNames } from '../src/audio/sfxplayer
 import { TRACK_DEFS } from '../src/audio/tracks/index.ts';
 import { shelfFor } from '../src/audio/kit.ts';
 import { lint, lintLine } from './audio-lint.ts';
+import '../src/stalls/index.ts'; // 屋台が registerSfx で足した音も測る
 
 /** 音量のつまみを全部いっぱいにしたときの、ねらいの大きさ(LUFS) */
 export const SFX_AT = -13;

@@ -99,7 +99,8 @@ async function sheet(file, names, w, h, cols, make) {
 
 const main = await open();
 const L = await call(main, 'lists');
-const wantSfx = picks.length === 0 || picks.includes('sfx') ? L.sfx : L.sfx.filter((n) => picks.includes(n));
+// 屋台が足した音は、'own'(全部)か、屋台の id(その屋台の分)で選ぶ
+const wantSfx = picks.length === 0 || picks.includes('sfx') ? L.sfx : [...L.sfx, ...L.own].filter((n) => picks.includes(n) || (L.own.includes(n) && (picks.includes('own') || picks.some((q) => n.startsWith(q + '_')))));
 const wantTracks = picks.length === 0 || picks.includes('music') ? L.tracks : L.tracks.filter((n) => picks.includes(n));
 const bad = [];
 const pad = (s, n) => String(s).padStart(n);

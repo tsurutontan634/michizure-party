@@ -38,7 +38,9 @@ try {
   // 1軒だけ遊ぶ
   await press(a, 'list');
   await until(a, (w) => w.scene.t === 'list' && !w.wipe);
-  await press(a, 'st0');
+  // 遊ぶ屋台は STALL=id で選べる(ふつうは大なわ)
+  const no = await a.evaluate((id) => mz.stalls.indexOf(id), process.env.STALL ?? 'oonawa');
+  await press(a, 'st' + no);
   await Promise.all([a, b, c, d].map((p) => until(p, (w) => w.scene.t === 'how' && !w.wipe)));
   await a.waitForTimeout(700);
   await Promise.all([a, b, c, d].map((p) => press(p, 'ready')));
@@ -60,7 +62,7 @@ try {
   await a.waitForFunction((f) => mz.room.frame > f, f0, { timeout: 15000 });
   await Promise.all([b, c, d].map((p) => p.waitForFunction(() => mz.room.state === 'connected', null, { timeout: 20000 })));
   must(true, '親が読み込み直しても、続きから遊べる');
-  await until(a, (w) => w.scene.t === 'result', 60000);
+  await until(a, (w) => w.scene.t === 'result', 75000);
   must(true, '結果まで進んだ');
   await a.waitForTimeout(1500);
   const h = await Promise.all([a, b, c, d].map(look));

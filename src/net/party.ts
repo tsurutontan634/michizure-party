@@ -281,6 +281,10 @@ export class Party<W> {
       this.ended = 'webrtc';
       return this.update();
     }
+    if (this.host && code && !old) {
+      this.ended = 'twin'; // タブの複製。元のタブが、まだ部屋を開いている
+      return this.update();
+    }
     if (this.host) {
       this.key = code || randomId(12);
       this.digits = old?.digits || randomDigits();
@@ -418,7 +422,7 @@ export class Party<W> {
     else if (noSignal) this.set('failed', 'signal');
     else if (alone) this.set('failed', 'nohost');
     else if (this.fails >= 3) this.set('failed', 'ice');
-    else this.set(this.thinId && this.unanswered === 0 ? 'connecting' : 'waiting');
+    else this.set(this.metAt > 0 ? 'connecting' : 'waiting');
   }
 
   private pulse(): void {

@@ -52,6 +52,8 @@ export class Client {
   private slow = 0;
   private hiddenAt = 0;
   private said = '';
+  /** 試験用: 屋台の並び */
+  readonly stalls = STALLS.map((d) => d.id);
   /** 試験用: 自動で進めない */
   manual = false;
 
@@ -59,7 +61,7 @@ export class Client {
     this.c = this.st.board.getContext('2d', { alpha: false })!;
     this.u = this.st.under.getContext('2d', { alpha: false })!;
     this.v = {
-      c: this.c, w: BW, h: BH, px: 1, me: -1, loud: true, time: 0, dt: 1 / 60, a: 1, parts: createParts(), names: ['タビ', 'ミチ', 'ヅレ', 'ナサケ'],
+      c: this.c, w: BW, h: BH, px: 1, me: -1, loud: true, bots: [true, true, true, true], time: 0, dt: 1 / 60, a: 1, parts: createParts(), names: ['タビ', 'ミチ', 'ヅレ', 'ナサケ'],
       looks: [0, 1, 2, 3].map(() => ({ hat: 0, color: 0 })), shake: (n) => (this.shakeAt = Math.max(this.shakeAt, n)),
     };
     this.touch.onAny = () => void this.awake();
@@ -214,6 +216,7 @@ export class Client {
     v.me = (net < 0 ? -1 : (w.at[net] ?? -1)) as View['me'];
     v.names = w.seats.map((s) => s.name);
     v.looks = w.seats.map((s) => s.look);
+    v.bots = w.seats.map((s) => s.on !== 1 || s.away > 0);
   }
 
   // ───────── 1コマ ─────────
@@ -530,7 +533,6 @@ function musicOf(w: World): string | null {
     default: return 'ending';
   }
 }
-void STALLS;
 void BTN;
 void awake;
 void lerp;

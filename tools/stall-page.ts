@@ -40,7 +40,7 @@ async function run(o: ShotOpt): Promise<string> {
   const parts = createParts();
   let shake = 0;
   const v: View = {
-    c: null as any, w: BW, h: BH, px: (o.w / BW) * o.px, me: o.me as Seat, loud: false, time: 0, dt: 1 / 60, a: 1, parts,
+    c: null as any, w: BW, h: BH, px: (o.w / BW) * o.px, me: o.me as Seat, loud: false, bots: [true, true, true, true], time: 0, dt: 1 / 60, a: 1, parts,
     names: ['タビ', 'ミチ', 'ヅレ', 'ナサケ'], looks: [0, 1, 2, 3].map(() => ({ hat: 0, color: 0 })), shake: (n) => (shake = Math.max(shake, n)),
   };
   clearPops();

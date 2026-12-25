@@ -34,7 +34,7 @@ export class Demo {
     this.from = this.d.demo?.from ?? 0;
     this.len = this.d.demo?.len ?? 420;
     this.v = {
-      c: null as unknown as CanvasRenderingContext2D, w: BW, h: BH, px: 1, me: this.me as View['me'], demo: true, loud: false,
+      c: null as unknown as CanvasRenderingContext2D, w: BW, h: BH, px: 1, me: this.me as View['me'], demo: true, loud: false, bots: [true, true, true, true],
       time: 0, dt: 1 / 60, a: 1, parts: createParts(), names, looks, shake: () => {},
     };
     this.reset();

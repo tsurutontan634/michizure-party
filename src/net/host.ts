@@ -105,6 +105,10 @@ class Conn {
   }
 }
 
+/** 名前と見た目は、指図に入って速い包みで配られる。長すぎる物や、形の違う物を入れさせない */
+const cleanName = (v: unknown): string => String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, 16);
+const cleanLook = (v: any): Look => (v && typeof v === 'object' && JSON.stringify(v).length < 200 ? v : { hat: 0, color: 0 });
+
 interface Member {
   seat: Seat;
   name: string;
@@ -142,8 +146,9 @@ export class HostBoard<W> extends Board<W> {
 
   constructor(o: HostOptions<W>) {
     super(o);
-    this.o = o;
     this.bornAt = this.now();
+    o = { ...o, me: { ...o.me, name: cleanName(o.me.name) } };
+    this.o = o;
     this.members[0] = { seat: 0, ...o.me, away: false, awayAt: 0, conn: null };
     if (!o.resume) this.begin();
   }
@@ -259,8 +264,8 @@ export class HostBoard<W> extends Board<W> {
     this.rename(this.members[0]!, p);
   }
   private rename(m: Member, p: Partial<Pick<Me, 'name' | 'look'>>): void {
-    m.name = p.name ?? m.name;
-    m.look = p.look ?? m.look;
+    m.name = cleanName(p.name ?? m.name);
+    m.look = cleanLook(p.look ?? m.look);
     this.cue('name', m.seat, { name: m.name, look: m.look });
   }
 
@@ -314,7 +319,10 @@ export class HostBoard<W> extends Board<W> {
   private onSafe(c: Conn, s: string): void {
     const kind = s[0];
     const m = c.seat > 0 ? this.members[c.seat] : null;
-    if (kind === 'J') this.onJoin(c, JSON.parse(s.slice(1)));
+    if (kind === 'J') {
+      const j = JSON.parse(s.slice(1)) as Join;
+      this.onJoin(c, { ...j, name: cleanName(j.name), look: cleanLook(j.look), token: String(j.token) });
+    }
     else if (kind === 'R') this.onWorld(s);
     else if (!m) return;
     else if (kind === 'C') this.rename(m, JSON.parse(s.slice(1)));
@@ -415,11 +423,10 @@ export class HostBoard<W> extends Board<W> {
   }
   private hear(c: Conn, p: Up, t: number): void {
     const next = p.first + p.words.length;
-    if (next > this.head + 500) return; // 時計がおかしい。輪からあふれるので受け取らない
     // 新しい入力のうち、いちばん古いものが、次に使う時より何フレーム早く届いたか
     const early = Math.round(Math.max(-500, Math.min(500, Math.max(c.top, p.first) + 1 - this.head - this.perTick)));
     if (!c.mark || ((p.time - c.mark.time) & 0xffff) < 0x8000) c.mark = { time: p.time, at: t, early: next > c.top ? early : NOTHING };
-    if (next <= c.top) return;
+    if (next <= c.top || next > this.head + 500) return; // 先すぎる分は、輪からあふれるので受け取らない(子は early を見て直す)
     c.freshAt = t;
     c.slowness += ((early < 1 - (this.o.deadline ?? DEADLINE) ? 1 : 0) - c.slowness) * 0.1;
     c.slow = c.slowness > (c.slow ? 0.1 : 0.5);

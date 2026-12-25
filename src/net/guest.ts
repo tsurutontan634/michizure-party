@@ -141,7 +141,8 @@ export class GuestBoard<W> extends Board<W> {
     this.last = [0, 0, 0, 0];
     this.hashFrame = -1;
     this.downAt = this.now();
-    if (!again || this.head < h.f || this.head > h.f + 200) this.restart(h.f);
+    if (this.head > h.f + 200) this.head = 0; // 親が、もっと前から始め直した
+    if (!again || this.head < h.f) this.restart(h.f);
     this.onChange?.();
   }
 
@@ -191,6 +192,11 @@ export class GuestBoard<W> extends Board<W> {
           while (this.head < to) this.mine[this.head++ & MASK] = w;
           this.clock += Math.round(err);
         }
+        return 1;
+      }
+      if (err < -200) {
+        this.head = 0; // 先へ行きすぎて、親が受け取ってくれない
+        this.restart(this.known);
         return 1;
       }
       return t < this.settle ? 0.3 : 0.75;

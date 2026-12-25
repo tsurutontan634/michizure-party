@@ -5,7 +5,7 @@ import { SEAT_COL, drawFace, drawHero } from '../art/hero.ts';
 import type { HeroMood, HeroPose } from '../art/hero.ts';
 import { PAL, fade } from '../art/ink.ts';
 import { getTheme } from '../art/theme.ts';
-import { panel, text } from '../art/ui.ts';
+import { panel, text, textWidth } from '../art/ui.ts';
 import { audio } from '../audio/index.ts';
 import { clamp, lerp, smooth } from '../core/dmath.ts';
 import { BH, BW } from '../core/types.ts';
@@ -80,12 +80,12 @@ export function hudScores(v: View, who: readonly number[], score: readonly numbe
     c.restore();
   });
 }
-/** 右上: 残り時間(フレーム)。最後の10秒は赤く弾む */
-export function hudTime(v: View, frames: number): void {
+/** 右上: 残り時間(フレーム)。最後の10秒(hotAt)は赤く弾む */
+export function hudTime(v: View, frames: number, hotAt = 10): void {
   const c = v.c;
   const f = Math.max(0, frames);
   const s = Math.ceil(f / 60);
-  const hot = s <= 10 && f > 0;
+  const hot = s <= hotAt && f > 0;
   const z = hot ? 1 + 0.22 * Math.max(0, (f % 60) / 60 - 0.6) * 2.5 : 1;
   panel(c, BW - 78, 8, 68, 42, { kind: 'dark', r: 12 });
   c.save();
@@ -133,7 +133,8 @@ export function drawPops(v: View): void {
     const k = (v.time - p.t) / p.life;
     const z = k < 0.16 ? 0.5 + (k / 0.16) * 0.75 : 1 + 0.25 * Math.max(0, 1 - (k - 0.16) / 0.14);
     c.save();
-    c.translate(clamp(p.x, 40, BW - 40), Math.max(74, p.y - smooth(k) * 20));
+    const half = Math.min(BW / 2 - 8, textWidth(c, p.s, { size: p.size, font: 'head' }) / 2 + p.size * 0.25);
+    c.translate(clamp(p.x, half + 6, BW - half - 6), Math.max(74, p.y - smooth(k) * 20));
     c.rotate(p.tilt);
     c.scale(z, z);
     text(c, p.s, 0, 0, { size: p.size, font: 'head', align: 'center', base: 'middle', color: p.color, stroke: p.edge, strokeW: Math.max(3, p.size * 0.18), alpha: clamp((1 - k) * 3.5, 0, 1) });
@@ -143,16 +144,17 @@ export function drawPops(v: View): void {
 export const clearPops = (): void => void (pops = []);
 
 /**
- * 効果音。x(盤面の横位置)で左右に振る。
- * who を渡すと「その人の動きの音」になり、本人の端末でははっきり、ほかの端末では鳴らない(親の端末だけ小さく鳴る)。
- * who を渡さないと「全員に共通の音」になり、親の端末だけで鳴る。
- * 本人だけに知らせたい音(秘密の合図)は、呼ぶ側で v.me を見て、who に自分を渡す
+ * 効果音。x(盤面の横位置)で左右に振る。同じ部屋で4台が鳴るので、だれの端末で鳴らすかを決める。
+ * - who を渡さない … 全員に共通の音。親の端末(v.loud)だけで鳴る
+ * - who を渡す … その人の動きの音。本人の端末ではっきり鳴る。機械の席の音は、親の端末で小さく鳴る
+ * - own: true も渡す … 本人の端末でだけ鳴る(秘密の合図)
  */
-export function snd(v: View, name: string, x = BW / 2, o: { who?: number; vol?: number; rate?: number } = {}): void {
+export function snd(v: View, name: string, x = BW / 2, o: { who?: number; vol?: number; rate?: number; own?: boolean } = {}): void {
   if (v.demo) return;
   const mine = o.who !== undefined && o.who === v.me;
-  if (!mine && !v.loud) return;
   const far = o.who !== undefined && !mine;
+  if (!mine && (!v.loud || o.own)) return;
+  if (far && v.bots[o.who!] === false) return;
   audio.sfx(name, { vol: (o.vol ?? 1) * (far ? 0.45 : 1), pan: clamp((x - BW / 2) / 420, -0.7, 0.7), ...(o.rate ? { rate: o.rate } : {}) });
 }
 /** 丸い影。床に立つ物の足元に敷く */

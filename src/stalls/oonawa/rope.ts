@@ -14,7 +14,7 @@ export const HANDY = FLOOR - 136;
 
 /** 1周の長さ(フレーム)。始めと、いちばん速いとき */
 export const T0 = 90;
-export const T1 = 51;
+export const T1 = 50;
 export const T2 = 45;
 export const TAME = 1;
 export const HAYA = 2;

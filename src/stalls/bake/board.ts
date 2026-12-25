@@ -37,6 +37,8 @@ export const BUTT = 48;
 export const BARE = BUTT + 180;
 export const DOLL = 100;
 export const END = 170;
+/** 時間切れのとき、見せ場(ポン・人形)をこれだけは見せる */
+const SHOWN = 44;
 /** 団子がひもで下りてくるまで */
 export const FALL = 36;
 /** 金の団子は、下・中・上のどれかから順に届く。走り回らせるため */
@@ -281,6 +283,16 @@ export function step(s: S, pads: Pads, fx: Fx): void {
     return;
   }
   if (s.k >= LIMIT) {
+    // 時間切れの瞬間に踏んでいた分は、最後まで決める。見せ場(ポン・人形)も、出し切ってから終わる
+    let busy = false;
+    s.dn.forEach((d, i) => {
+      if (d.doll > 0 && --d.doll > DOLL - SHOWN) busy = true;
+      if (d.ht <= 0) return;
+      busy = true;
+      if (--d.ht === 0 && d.hr === 1) land(s, i, fx);
+    });
+    for (const i of s.who) if (s.out[i] > 0 && --s.out[i] > OUT - SHOWN) busy = true;
+    if (busy) return;
     s.end = 1;
     fx('bake_end', 270, 300);
     return;
@@ -380,13 +392,16 @@ function land(s: S, ai: number, fx: Fx): void {
     fx('bake_pon', b.x, b.y, v, seat + (n + 1) * 10 + n * 100);
   } else {
     s.miss[seat]++;
+    // 当てずっぽうに踏み続けるのが得にならないよう、1本落とす
+    const n = Math.min(1, s.score[seat]);
+    s.score[seat] -= n;
     a.stun = BUTT;
     a.bare = BARE;
     a.vy = -3.6;
     a.vx = (a.x < b.x ? -1 : 1) * 1.6;
     b.stun = 34;
     b.doll = DOLL;
-    fx('bake_miss', b.x, b.y, seat);
+    fx('bake_miss', b.x, b.y, seat, n);
   }
 }
 function eat(s: S, fx: Fx): void {

@@ -2,7 +2,7 @@
 // 中身はビット単位で詰める(ふつう 15〜40 バイト)。
 //   上り(子 → 親) Up   … 自分の入力
 //   下り(親 → 子) Down … 確定した4席ぶんの入力と、指図
-import { SEATS } from '../core/types.ts';
+import { PICK_SHIFT, SEATS, TX_SHIFT, TY_SHIFT } from '../core/types.ts';
 import type { Cue } from '../core/types.ts';
 
 export interface Up {
@@ -99,11 +99,12 @@ function getSigned(): number {
   return v & 1 ? -(v + 1) / 2 : v / 2;
 }
 
-/** 入力の中身のまとまり: ボタンとエモートと指の有無 / 指の x(か一覧の番号) / 指の y */
+/** 入力の中身のまとまり(pad.ts の並びと同じ): ボタンと指の有無 / 指の x / 指の y / 一覧の番号 */
 const PARTS: readonly (readonly [number, number])[] = [
-  [0, 11],
-  [11, 9],
-  [20, 10],
+  [0, TX_SHIFT],
+  [TX_SHIFT, TY_SHIFT - TX_SHIFT],
+  [TY_SHIFT, PICK_SHIFT - TY_SHIFT],
+  [PICK_SHIFT, 30 - PICK_SHIFT],
 ];
 function putWord(w: number, prev: number): void {
   if (w === prev) {

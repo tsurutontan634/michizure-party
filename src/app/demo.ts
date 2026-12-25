@@ -40,7 +40,7 @@ export class Demo {
     this.reset();
   }
   private reset(): void {
-    this.s = this.d.init({ who: [...this.who], seed: this.d.demo?.seed ?? 1 });
+    this.s = this.d.init({ who: [...this.who], seed: this.d.demo?.seed ?? 1, demo: true });
     this.prev = this.s;
     this.mem = [{}, {}, {}, {}];
     this.p = [0, 0, 0, 0];

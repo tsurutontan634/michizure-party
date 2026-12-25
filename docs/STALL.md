@@ -65,6 +65,7 @@
 `registerStall<S>({ id, name, how, ctl, btn, btnOf, unit, music, demo, init, step, result, bot, draw, onFx, hot, awards, icon })`
 - `name` 8字まで。`how` 1行20字くらい(これと見本だけで分かる言い方)。
 - `demo: { seed, from, len }` 見本に使う場面。本物の盤面を機械(上手)が遊ぶので、いちばん面白くて分かりやすい5秒を選ぶ。
+- `taps(s, me)` 盤面に小さなボタンを置くとき(落とし穴の「ここ だめ!」)。押すと番号が `pad.pick` に入る。絵は draw で描く。
 - `btnOf(s, me)` 役でボタンの字が替わるとき。`hot(s, me)` いま押してほしいボタンを光らせるとき(ビットを返す)。
 - 見本は `node tools/stall-shot.mjs <id> --demo --me 1` で、実際に流れる場面をそのまま撮れる(種・乱数・腕前が `src/app/demo.ts` と同じ)。どの席の人が見ても分かる場面を選ぶ。
 - `awards` 結果に添える一言。茶化すが、けなさない。1人1つまで。毎回出なくてよい。

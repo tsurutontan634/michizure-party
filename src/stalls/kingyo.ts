@@ -28,7 +28,7 @@ function awards(s: S): Award[] {
 }
 
 registerStall<S>({
-  id: 'kingyo', name: '金魚すくい', how: '金魚を追い、指をはなしてすくう', ctl: 'touch',
-  demo: { seed: 8, from: 250, len: 300 },
+  id: 'kingyo', name: '金魚すくい', how: 'そっと近づけて、指をはなしてすくう', ctl: 'touch',
+  demo: { seed: 346, from: 30, len: 300 },
   init, step, result, bot, draw, onFx, awards, icon,
 });

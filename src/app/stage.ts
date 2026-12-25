@@ -22,16 +22,22 @@ export class Stage {
   k = 1;
   dpr = 1;
   private level = 0;
+  private was = '';
   /** 操作の場所を使わない画面では、盤面を縦の真ん中に置く(縦持ちのとき) */
   private mid = false;
   /** 大きさが変わるたびに増える */
   no = 0;
+  /** 割り付けが変わったあとに呼ぶ(題名のボタンの置き場所) */
+  onFit: (() => void) | null = null;
 
   constructor() {
     const refit = (): void => this.fit();
     addEventListener('resize', refit);
     addEventListener('orientationchange', () => setTimeout(refit, 250));
     globalThis.visualViewport?.addEventListener('resize', refit);
+    // 名前を打つ間は並べ直さないので、終わったら必ず合わせ直す。iPhone は、キーボードで押し上げた分だけずれたまま残ることがある
+    addEventListener('focusout', () => setTimeout(() => (scrollTo(0, 0), this.fit()), 60));
+    if (typeof ResizeObserver === 'function') new ResizeObserver(refit).observe(this.root); // 向きを変えた後、遅れて大きさが決まる機種がある
     this.fit();
   }
   /** 盤面を真ん中に置くかどうかを替える。幕が閉まっている間に呼ぶ */
@@ -86,9 +92,13 @@ export class Stage {
       const h = Math.round(q.h * dpr);
       if (c.width !== w || c.height !== h) (c.width = w), (c.height = h); // 代入だけで絵が消えるので、変わったときだけ
     };
+    const now = JSON.stringify([this.w, this.h, this.b, this.areas, this.dpr, drawLevel()]);
+    if (now === this.was) return; // 同じ知らせが何度も来る。変わっていなければ、焼き直さない
+    this.was = now;
     put(this.board, this.b, this.dpr);
     put(this.under, { x: 0, y: 0, w: this.w, h: this.h }, fine({ w: this.w, h: this.h }, Math.min(this.dpr, 2)));
     this.no++;
+    this.onFit?.();
   }
   /** 2枚の canvas を新しい物に取りかえる(一度決まった描き方は、同じ canvas では替えられないため) */
   renew(): void {
@@ -101,6 +111,7 @@ export class Stage {
     };
     this.under = swap(this.under);
     this.board = swap(this.board);
+    this.was = ''; // 新しい紙は、まだ1画素しかない。必ず大きさを付け直す
     this.size();
   }
   /** 描くのが追いつかないとき、細かさを1段下げる。もう下げられなければ false */

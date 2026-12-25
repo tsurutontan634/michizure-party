@@ -65,7 +65,8 @@ solo.tick(0);
 - `world` と `prev` は書き換えない。次の `tick` までに読む。`ready` が false の間は読まない。
 - 盤面は素のデータ。計算は決定論。盤面を作る人は `record.ts` の `rollbackTest(sim, world, rows)` で、ズレないかを通信なしで確かめられる(問題がなければ空の配列)。
 - `inputs` は4席ぶん。人のいない席・留守の席は 0。**ボタンを押した瞬間は、盤面が前のフレームの入力を覚えておき、`makePad(今, 前)` で見つける**。
-- 先読みは外れることがある。world の新しい方から `ahead` フレームの間に起きたことは、まだ変わるかもしれない。勝ち負けなど、間違って鳴ると困る音は、`wait: (name) => name === 'win'` のように渡すと、確かになってから鳴る。
+- 先読みは外れることがある。world の新しい方から `ahead` フレームの間に起きたことは、まだ変わるかもしれない。勝ち負けなど、間違って鳴ると困る音は、`wait: (name, a, b) => name === 'win'` のように渡すと、確かになってから鳴る(待つのは `ahead` フレーム。同じ Wi-Fi で0.1秒ほど、遅い回線で0.2秒ほど)。a は席のことが多いので、`a !== 自分の席` を足せば、自分の動きの音だけはすぐ鳴らせる。どの出来事が外れやすいかは `node tools/net-stalls.ts` で数えられる。
+- 一覧の番号(`pickBits`)は、続けて出している間は1回と数える。画面が30回/秒の端末(iPhone の低電力モード)でも、包みが遅れても、間は空かない。同じ番号をもう1回押すときは、間に番号なしの入力をはさむ。
 - 親の席はいつも 0。子は 1〜3。席は4つ固定。
 
 ### 指図(cues)
@@ -93,11 +94,14 @@ solo.tick(0);
 | lost | host | 親の画面が消えている、または親がいない。戻れば続きから |
 | lost | net | 自分の回線が切れた。つなぎ直している |
 | failed | nohost / ice / signal | 部屋がない / 回線がつながらない / 待ち合わせの場につながらない。**裏で試し続け、つながれば connected になる** |
-| failed | build / full / kicked / twin / closed / webrtc | 版が違う / 満員 / 外された / 別の画面で同じ席に入った / 親が閉じた / 使えないブラウザ。もう試さない |
+| failed | build / full / kicked / twin / closed / webrtc | 版が違う / 満員 / 外された / 別の画面で同じ席に入った / 親が閉じた / 使えないブラウザ。もう試さない(closed と kicked は、前の部屋の記憶も消す) |
+
+- 画面に出す知らせは、failed でも**裏で試し続ける3つ(nohost / ice / signal)のときは、state が変わったら閉じる**こと。閉じないと、つながった後の画面をふさぐ。
+- 親の `open / signal` も画面に出すこと。QR を見せていても、だれも入れない。
 
 - 親だけの物: `order(data)` `kick(seat)`。だれでも: `setMe({ name, look })` `leave()`。
-- 名前は16文字まで(長い分は切る)。見た目(look)は小さな JSON。
-- 数字4桁は、よその部屋と重なると自動で変わる(subscribe で知らせる)。QR には、変わらない `key` を使う。
+- 名前は16文字まで(長い分は切る。盤面の側の `director.ts` は、さらに8文字に切る)。見た目(look)は小さな JSON。
+- 数字4桁は、よその部屋と重なると自動で変わる(subscribe で知らせる)。QR には、変わらない `key` を使う(いまの画面は `?r=合言葉` の形。`main.ts` が読む)。
 - 数字は1万通りしかないので、知らない人が当てて入ることがありうる。`kick` で外せる。
 
 ## 中身
@@ -138,7 +142,12 @@ solo.tick(0);
 node --test tests/net-party.test.ts    # 4台の同期(模擬の時計と線。10秒)
 node --test tests/net-room.test.ts     # 部屋・つなぎ直し・細い道(40秒)
 node --test tests/net-signal.test.ts   # 待ち合わせ(本物のサーバーを手元で動かす。30秒)
+node --test tests/net-play.test.ts     # 本物の進行役と屋台を、模擬の遅い回線の4台で遊ばせる(30秒)
 node tests/e2e-party.mjs               # 本物の Chromium 4枚(2分。playwright が要る)
+node tests/e2e-stalls.mjs <id> <id>    # 本物の画面4枚で、屋台を部屋づくりから結果まで(1組1分。--slow で遅い回線)
+node tests/e2e-lines.mjs               # 本物の画面で、満員・閉店・画面が消えた・回線が切れた(2分)
+node tools/net-stalls.ts [id]          # 遅い回線で、先読みの外れで鳴ってしまう出来事を数える
+node tools/net-cost.mjs                # 遅いスマホのまねで、計算し直しの重さを測る
 ```
 
 試すときは、URL に `?signal=ws://127.0.0.1:9000&mqtt=ws://127.0.0.1:9001` を付けると、手元のサーバーを使う(公開のサーバーへは出ていかない)。

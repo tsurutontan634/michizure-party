@@ -20,9 +20,10 @@ function versionOf(js) {
   for (let i = 0; i < js.length; i++) h = Math.imul(h ^ js.charCodeAt(i), 0x01000193);
   return (h >>> 0).toString(36);
 }
-export async function bundle({ minify }) {
+/** entry … 試験用の入口(src/main.ts を読み込んだうえで、試験の道具を足した物) */
+export async function bundle({ minify, entry = 'src/main.ts' }) {
   const r = await build({
-    entryPoints: [join(root, 'src/main.ts')],
+    entryPoints: [join(root, entry)],
     bundle: true,
     write: false,
     format: 'iife',

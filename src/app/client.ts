@@ -1,7 +1,7 @@
 // 画面側の中心。通信(Party)が進める盤面を受け取り、描いて、鳴らして、指を渡す。盤面は書き換えない。
 import { bake, bakedAlive, forgetBaked, lostNo, pattern, resetPen } from '../art/ink.ts';
 import { createParts } from '../art/parts.ts';
-import { callout, loadFonts, logo, panel, stamp, text, wipe } from '../art/ui.ts';
+import { callout, loadFonts, logo, panel, stamp, text, wipe, wrapText } from '../art/ui.ts';
 import { audio } from '../audio/index.ts';
 import { clamp, lerp, smooth } from '../core/dmath.ts';
 import { BH, BTN, BW } from '../core/types.ts';
@@ -10,17 +10,19 @@ import { CHOOSE_MAX, COUNT, TIE_MAX, WIPE_END, WIPE_MID, director, newWorld, rea
 import { PICK, awake, seated } from '../game/world.ts';
 import type { World } from '../game/world.ts';
 import { LocalParty, Party, savedRoom } from '../net/party.ts';
+import { recall, write } from '../net/token.ts';
 import { STALLS, stallOf } from '../stalls/index.ts';
 import { PAL, banner, clearPops, fade, fair, hero, pop, seatCol, snd } from '../stalls/kit.ts';
-import { drawControls } from './controls.ts';
+import { MENU, drawControls } from './controls.ts';
 import { Demo } from './demo.ts';
 import { drawLevel, firmer } from './keep.ts';
 import { prefs, savePrefs } from './prefs.ts';
 import { drawQr, qr } from './qr.ts';
 import * as scenes from './scenes.ts';
 import type { App } from './scenes.ts';
-import { askMe, closeSheet, sheet, sheetOpen, tell, toggle, button as htmlButton } from './sheet.ts';
+import { askDigits, askMe, closeSheet, sheet, sheetOpen, tell, toggle, button as htmlButton } from './sheet.ts';
 import { Stage } from './stage.ts';
+import { waits } from './sure.ts';
 import { hideTitle, showTitle } from './title.ts';
 import { Touch } from './touch.ts';
 import type { Hit } from './touch.ts';
@@ -59,6 +61,8 @@ export class Client {
   private qrOf = '';
   private qrM: boolean[][] = [];
   private lock: { release(): Promise<void> } | null = null;
+  /** 入ろうとした部屋 */
+  private code = '';
   private slow = 0;
   private hiddenAt = 0;
   private said = '';
@@ -180,6 +184,7 @@ export class Client {
     this.bigQr = !code;
   }
   join(code: string): void {
+    this.code = code;
     this.enter(new Party<World>({ sim: director, host: false, code, build: BUILD, me: this.me, init: () => newWorld(1), fx: this.fx, wait: this.wait }));
   }
   /** 1人でためす(通信なし) */
@@ -199,7 +204,10 @@ export class Client {
   }
   /** 部屋を出て、題名へ */
   leave(silent = false): void {
-    this.room?.leave();
+    const p = this.room;
+    // 閉じた部屋を、題名の「戻る」に出さない
+    if (p && ['closed', 'kicked'].includes(p.reason)) void recall().then((m) => m.room?.key === p.key && (delete m.room, write(m)));
+    p?.leave();
     this.room = null;
     this.bigQr = false;
     this.sceneNo = -1;
@@ -209,13 +217,14 @@ export class Client {
     clearPops();
     closeSheet();
     this.st.center(false);
-    if (!silent) this.title();
+    if (!silent) void this.lock?.release().catch(() => {});
+    if (!silent) this.title(null, p?.reason === 'closed' || p?.reason === 'kicked');
     if (!silent) this.syncUrl();
   }
-  title(code: string | null = null): void {
+  title(code: string | null = null, gone = false): void {
     this.v.loud = true;
     audio.music('title');
-    showTitle(this, code, savedRoom());
+    showTitle(this, code, gone ? null : savedRoom());
   }
   /** 住所の欄にも、いまの部屋を出しておく。読み込み直しても、別のブラウザで開き直しても、同じ部屋へ入れる */
   private shown = '';
@@ -223,11 +232,12 @@ export class Client {
     const k = this.room && !this.solo ? this.room.key || this.room.digits : '';
     if (k === this.shown) return;
     this.shown = k;
-    const q = new URLSearchParams(location.search);
-    q.delete('r');
-    if (k) q.set('r', k);
+    const u = new URLSearchParams(location.search);
+    u.delete('r');
+    if (k) u.set('r', k);
+    const q = String(u); // u.size は、iOS 16 の Safari に無い
     try {
-      history.replaceState(null, '', location.pathname + (q.size ? '?' + q : ''));
+      history.replaceState(null, '', location.pathname + (q && '?' + q));
     } catch {
       // ファイルとして開いたときなど
     }
@@ -240,7 +250,7 @@ export class Client {
 
   // ───────── 出来事 ─────────
   /** 先読みの間違いで鳴らすと困るもの(勝ち負けの発表など)は、確かになってから */
-  private wait = (n: string): boolean => n === 'sys_stop' || n === 'sys_final';
+  private wait = (n: string, a?: number): boolean => waits(n, a, this.v.me);
   private fx = (n: string, x = 0, y = 0, a = 0, b = 0): void => {
     const w = this.room?.world;
     if (!w) return;
@@ -308,7 +318,10 @@ export class Client {
       const inGame = s?.t === 'play' && s.who.includes(this.v.me);
       this.touch.ctl = over ? null : s?.t === 'lobby' ? 'move' : inGame ? d!.ctl : null;
       this.touch.live = !over && !!inGame && d!.ctl === 'touch';
+      const head = (): number => (p.core as unknown as { head?: number } | null)?.head ?? 0; // 自分の入力を何手ぶん決めたか
+      const h0 = head();
       p.tick(this.touch.read());
+      this.touch.sent(head() - h0, dt);
     }
     this.v.parts.update(dt);
     this.paint();
@@ -350,7 +363,8 @@ export class Client {
 
   private app(p: Room): App {
     return {
-      ui: this.ui, v: this.v, w: p.world, prev: p.prev, me: this.v.me, host: p.host, solo: this.solo, digits: p.digits, demo: this.demo,
+      ui: this.ui, v: this.v, w: p.world, prev: p.prev, me: this.v.me, host: p.host, solo: this.solo, digits: p.digits, demo: this.demo, wide: this.st.wide,
+      seat: (i) => this.askSeat(p, i),
       pick: (n) => {
         audio.sfx('ui_ok', { vol: 0.6 });
         this.touch.pick(n);
@@ -381,6 +395,7 @@ export class Client {
       default: {
         const d = stallOf(s.id)!;
         d.draw(v, s.m, same ? (ps as typeof s).m : s.m);
+        if (s.ph === 'play' && s.who.includes(v.me)) for (const t of d.taps?.(s.m, v.me) ?? []) this.ui.hit('tap' + t.key, t.x, t.y, t.w, t.h, () => this.touch.pick(t.pick));
         if (s.ph === 'count') this.countIn(s.k + v.a);
         else if (s.ph === 'play' && s.k < 40) this.go(s.k + v.a);
         else if (s.ph === 'end') banner(v, 'そこまで!', s.k, 60, { y: 250 });
@@ -396,6 +411,11 @@ export class Client {
       c.translate(-st.b.x, -st.b.y);
       wipe(c, this.curtain, { w: st.w, h: st.h });
       c.restore();
+    }
+    // 待ち合わせの場所につながっていない間は、だれも入れない。親だけが気づける
+    if (s.t === 'lobby' && p.host && p.reason === 'signal' && !this.bigQr) {
+      panel(this.c, 14, 342, 512, 42, { kind: 'dark', r: 12 });
+      text(this.c, p.message, 270, 364, { size: 18, align: 'center', base: 'middle', color: PAL.goldL, weight: 800, max: 484 });
     }
     if (this.bigQr) this.drawQrPanel(p);
     if (p.state === 'lost') this.notice(p.message || '通信が途切れました。つなぎ直しています');
@@ -427,7 +447,8 @@ export class Client {
     const s = w.scene;
     this.demo = s.t === 'how' ? new Demo(s.id, this.v.me, seated(w), this.v.names, this.v.looks) : null;
     if (s.t !== 'lobby') this.bigQr = false;
-    this.st.center(s.t === 'list' || s.t === 'choose' || s.t === 'tie' || s.t === 'final');
+    // 下のボタンを使わない画面では、盤面を真ん中へ(指でさわる屋台は、親指が届きやすい)
+    this.st.center(s.t === 'list' || s.t === 'choose' || s.t === 'tie' || s.t === 'final' || (s.t === 'play' && stallOf(s.id)?.ctl === 'touch'));
     audio.music(this.v.loud ? musicOf(w) : null);
   }
 
@@ -503,6 +524,11 @@ export class Client {
       const d = stallOf(s.id)!;
       drawControls(u, st.areas, { ctl: d.ctl, how: d.how, btn: d.btnOf?.(s.m, v.me) ?? d.btn }, { ...look, word: this.touch.held, stick: this.touch.stick, hot });
     }
+    else if (s.t === 'play' && v.me >= 0) {
+      // 遊んでいる途中で入った人
+      const a = st.areas[0];
+      wrapText(u, 'つぎの屋台から、いっしょに遊べます', a.w - 24, 17, { weight: 800 }).forEach((t, i) => text(u, t, a.x + a.w / 2, a.y + a.h / 2 + i * 26, { size: 17, weight: 800, align: 'center', base: 'middle', color: PAL.goldL, max: a.w - 24 }));
+    }
     else if (s.t === 'how' && this.demo) drawControls(u, st.areas, { ctl: this.demo.d.ctl, how: '', btn: this.demo.btn }, { ...look, word: this.demo.word });
     else if (s.t === 'result') {
       const did = v.me >= 0 && !!s.ready[v.me];
@@ -515,7 +541,7 @@ export class Client {
     // 設定(小さく。遊んでいる間も押せる)
     if (s.t !== 'lobby') {
       const a = st.areas[0];
-      this.under.button(u, 'menu', '≡', a.x + 8, a.y + (st.wide ? 8 : 12), 38, 30, () => this.open('menu'), { screen: true, size: 19 });
+      this.under.button(u, 'menu', '≡', a.x + MENU.x, a.y + MENU.y, MENU.w, MENU.h, () => this.open('menu'), { screen: true, size: 19 });
     }
     // 道連れ札は、本人にだけ見せておく
     const tie = w.cup && s.t === 'play' && v.me >= 0 ? w.cup.tie[v.me] : -1;
@@ -555,8 +581,8 @@ export class Client {
   }
   private notice(s: string): void {
     const c = this.c;
-    c.fillStyle = fade(PAL.ink, 0.6);
-    c.fillRect(0, 240, BW, 96);
+    c.fillStyle = fade(PAL.ink, 0.94);
+    c.fillRect(0, 214, BW, 124);
     text(c, s, 270, 276, { size: 22, align: 'center', base: 'middle', color: PAL.paperL, weight: 800, max: 510 });
     text(c, 'そのまま待つと、続きから戻れます', 270, 310, { size: 18, align: 'center', base: 'middle', color: PAL.goldL, max: 510 });
   }
@@ -566,7 +592,8 @@ export class Client {
     c.fillStyle = fade(PAL.nightX, 0.86);
     c.fillRect(0, 0, BW, BH);
     panel(c, 50, 16, 440, 568, { kind: 'paper', r: 22 });
-    text(c, 'カメラで読むと、すぐ入れる', 270, 48, { size: 27, font: 'head', align: 'center', base: 'middle', color: PAL.ink, max: 410 });
+    const cut = p.host && p.reason === 'signal';
+    text(c, cut ? '電波がなく、まだ入れません' : 'カメラで読むと、すぐ入れる', 270, 48, { size: 27, font: 'head', align: 'center', base: 'middle', color: cut ? PAL.michiD : PAL.ink, max: 410 });
     const url = this.url;
     if ((p as Party<World>).key) {
       if (url !== this.qrOf) (this.qrOf = url), (this.qrM = qr(url));
@@ -582,11 +609,17 @@ export class Client {
   private share(): void {
     const url = this.url;
     const data = { title: 'ミチヅレ縁日', text: `部屋 ${this.room?.digits ?? ''}`, url };
-    if (navigator.share) return void navigator.share(data).catch(() => {});
-    void navigator.clipboard?.writeText(url).then(
-      () => tell('リンクを写しました', 'LINE などに貼って送ってください。', [['とじる', '', () => {}]]),
-      () => tell('このリンクを送ってください', url, [['とじる', '', () => {}]]),
-    );
+    const copy = (): void => {
+      const bad = (): void => tell('このリンクを送ってください', url, [['とじる', '', () => {}]]);
+      if (!navigator.clipboard) return bad(); // アプリの中のブラウザなど
+      void navigator.clipboard.writeText(url).then(() => tell('リンクを写しました', 'LINE などに貼って送ってください。', [['とじる', '', () => {}]]), bad);
+    };
+    if (!navigator.share) return copy();
+    navigator.share(data).catch((e) => {
+      if (e?.name === 'AbortError' || e?.name === 'InvalidStateError') return; // 自分でやめた・もう開いている
+      // 絵のボタンからでは開けない機種がある。本物のボタンで、もう一度押してもらう
+      tell('リンクを送る', '', [['送る相手をえらぶ', 'red', () => void navigator.share(data).catch((e) => e?.name !== 'AbortError' && copy())], ['リンクを写す', '', copy], ['とじる', '', () => {}]]);
+    });
   }
 
   // ───────── この端末だけの紙 ─────────
@@ -611,14 +644,44 @@ export class Client {
     if (p.ready && p.world.scene.t !== 'lobby' && p.host) box.append(htmlButton('やめて待合室へ戻る', '', () => (closeSheet(), this.touch.pick(PICK.ABORT)), 'ui_back'));
     box.append(htmlButton(p.host && !this.solo ? '部屋を閉じる' : '部屋を出る', '', () => this.leave(), 'ui_back'), htmlButton('続ける', 'red', closeSheet));
   }
+  /** 新しい版を取りに行く。ふつうに読み込み直すと、10分ほどは古い物が残っていることがある */
+  private reload(): void {
+    const u = new URLSearchParams(location.search);
+    u.set('v', String(Date.now()));
+    location.replace(location.pathname + '?' + u);
+  }
+  /** 親が、ほかの人の席を空ける。席をはずしたまま戻らない人や、知らない人のため */
+  private askSeat(p: Room, i: number): void {
+    if (!(p instanceof Party) || !p.host || !p.ready) return;
+    const w = p.world;
+    const net = w.at.indexOf(i);
+    const q = w.seats[i];
+    if (net <= 0 || q.on !== 1) return;
+    audio.sfx('ui_ok');
+    const go = (ban: boolean) => (): void => p.kick(net as Seat, ban);
+    if (q.away) tell(q.name, '席をはずしています。戻ってこないなら、席を空けられます。あとで戻ってきたら、また入れます。', [['席を空ける', 'red', go(false)], ['このまま待つ', '', () => {}]]);
+    else tell(q.name, 'この人を部屋から外しますか。同じスマホでは、もう入れなくなります。', [['やめておく', 'red', () => {}], ['部屋から外す', '', go(true)]]);
+  }
   /** 入れなかった・部屋が閉じたときの知らせ */
   private watch(): void {
     const p = this.room;
     if (p) this.syncUrl();
-    if (!p || p.state !== 'failed' || this.said === p.reason) return;
+    if (!p) return;
+    if (p.state !== 'failed') {
+      // 裏で探し続けていて、入れた。「入れませんでした」を残さない
+      if (this.said) (this.said = ''), closeSheet();
+      return;
+    }
+    if (this.said === p.reason) return;
     this.said = p.reason;
-    const again = p.reason === 'build' ? ([['読み込み直す', 'red', () => location.reload()]] as [string, string, () => void][]) : [];
-    tell(p.reason === 'closed' ? '部屋が閉じました' : '入れませんでした', p.message, [...again, ['題名へ戻る', again.length ? '' : 'red', () => this.leave()]]);
+    const code = this.code;
+    const again: [string, string, () => void][] = [];
+    if (p.reason === 'build') again.push(['読み込み直す', 'red', () => this.reload()]);
+    else if (p.reason === 'nohost' && code.length === 4) again.push(['番号を打ち直す', 'red', () => (this.leave(), askDigits((c) => this.join(c)))]);
+    else if (!p.host && ['nohost', 'signal', 'ice', 'full'].includes(p.reason)) again.push(['もう一度ためす', 'red', () => this.join(code)]);
+    const more = p.reason === 'build' ? '。それでも同じなら、部屋をつくった人が読み込み直してください' : '';
+    const what = p.reason !== 'nohost' ? p.message + more : code.length === 4 ? `番号 ${code} の部屋が見つかりません。番号を確かめてください` : '部屋が見つかりません。部屋をつくった人が、ゲームの画面を開いているか確かめてください';
+    tell(p.reason === 'closed' ? '部屋が閉じました' : '入れませんでした', what, [...again, ['題名へ戻る', again.length ? '' : 'red', () => this.leave()]]);
   }
 }
 

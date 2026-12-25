@@ -12,13 +12,13 @@ const { chromium } = createRequire('/')('playwright');
 export const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const PHONES = [[393, 659], [375, 553], [412, 780], [734, 343]];
 
-/** 立てて、{ open, close } を返す。open(i) … i 台目のスマホを開く */
+/** 立てて、{ open, close } を返す。open(i) … i 台目のスマホを開く。entry … ページの入口を差し替える / line … 悪い回線(net-badline.ts)を通す(entry が e2e-bend.ts を読み込んでいること) */
 export async function stage(o = {}) {
-  const html = o.html ? readFileSync(o.html, 'utf8') : (await bundle({ minify: false })).html;
+  const html = o.html ? readFileSync(o.html, 'utf8') : (await bundle({ minify: false, entry: o.entry })).html;
   const web = http.createServer((q, r) => (/^\/(\?|$)/.test(q.url) ? r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(html) : r.writeHead(404).end()));
   await new Promise((ok) => web.listen(0, '127.0.0.1', ok));
   const sv = await startServers();
-  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns'] });
+  const browser = await chromium.launch({ args: ['--autoplay-policy=no-user-gesture-required', '--disable-features=WebRtcHideLocalIpsWithMdns', ...(o.args ?? [])] });
   const base = `http://127.0.0.1:${web.address().port}/?signal=${encodeURIComponent(sv.peer)}&mqtt=${encodeURIComponent(sv.mqtt)}`;
   const errors = [];
   return {
@@ -30,6 +30,7 @@ export async function stage(o = {}) {
       p.on('pageerror', (e) => errors.push(`${i}: ${e.stack?.slice(0, 500)}`));
       p.on('console', (m) => m.type() === 'error' && !/ERR_|WebSocket|Failed to load/.test(m.text()) && errors.push(`${i}: ${m.text().slice(0, 300)}`));
       await realFonts(p);
+      if (o.line) await p.exposeFunction('viaLine', (ip, port) => o.line.front(ip, port));
       await p.goto(base + (code ? '&r=' + code : ''));
       await p.waitForSelector('#title .btn');
       return p;

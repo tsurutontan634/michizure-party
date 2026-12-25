@@ -620,7 +620,7 @@ export function onFx(v: View, name: string, x: number, y: number, a: number, b: 
       break;
     case 'gyoretsu_drop':
       snd(v, 'letgo', x, { who });
-      if (v.me === a) pop(v, 'ポロッ −1', x, y - 6, { size: 25, color: PAL.goldL, edge: PAL.redD, life: 0.7 });
+      if (v.me === a) pop(v, `息切れ! −${b}`, Math.min(x, 140), FLOOR + 62, { size: 27, color: PAL.goldL, edge: PAL.redD, life: 1 }); // 足もとの土の上。頭の上は「おさき!」や枚数で混み合う
       break;
     case 'gyoretsu_jump':
       snd(v, a === 1 || a === 0 ? 'jump0' : 'jump1', x, { who, vol: 0.8 });

@@ -23,6 +23,7 @@ export function button(s: string, cls: string, go: () => void, sound = 'ui_ok'):
 let open: HTMLElement | null = null;
 /** 開いている紙を閉じる */
 export function closeSheet(): void {
+  if (open?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur(); // 消すだけでは blur が来ないので、キーボードをしまった合図が出ない
   open?.remove();
   open = null;
 }
@@ -53,16 +54,19 @@ export function askDigits(done: (code: string) => void): void {
     if (s.length >= 4) return;
     s += d;
     show();
-    if (s.length === 4) setTimeout(() => (closeSheet(), done(s)), 160);
+    if (s.length === 4) setTimeout(() => box.isConnected && (closeSheet(), done(s)), 160);
+  };
+  const rub = (): void => {
+    if (s.length < 4) (s = s.slice(0, -1)), show(); // 4桁そろったら、もう入り始めている
   };
   for (const d of '123456789') keys.append(button(d, '', () => put(d), 'ui_move'));
-  keys.append(button('やめる', 'word', closeSheet, 'ui_back'), button('0', '', () => put('0'), 'ui_move'), button('消す', 'word', () => ((s = s.slice(0, -1)), show()), 'ui_back'));
+  keys.append(button('やめる', 'word', closeSheet, 'ui_back'), button('0', '', () => put('0'), 'ui_move'), button('消す', 'word', rub, 'ui_back'));
   box.append(row, keys);
   // パソコンで開いた人は、キーボードでも打てる
   const key = (e: KeyboardEvent): void => {
     if (!box.isConnected) return removeEventListener('keydown', key);
     if (/^\d$/.test(e.key)) put(e.key);
-    else if (e.key === 'Backspace') (s = s.slice(0, -1)), show();
+    else if (e.key === 'Backspace') rub();
   };
   addEventListener('keydown', key);
   show();

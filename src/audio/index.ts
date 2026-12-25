@@ -163,7 +163,7 @@ function watch(): void {
   const c = ctx;
   stuck = c.currentTime === seen ? stuck + 1 : 0;
   seen = c.currentTime;
-  if (stuck === 2) void c.suspend().then(() => c.resume()).catch(() => {});
+  if (stuck === 2) void c.suspend().then(() => (muted ? undefined : c.resume())).catch(() => {});
 }
 
 function onVisible(): void {
@@ -179,7 +179,7 @@ function onVisible(): void {
 if (typeof document === 'object' && typeof document.addEventListener === 'function') {
   document.addEventListener('visibilitychange', onVisible);
   // 呼び忘れがあっても音が出るように、自分でも操作を待つ
-  for (const ev of ['pointerdown', 'keydown', 'touchend', 'click'] as const) addEventListener(ev, wake, { capture: true, passive: true });
+  for (const ev of ['pointerdown', 'keydown', 'touchend', 'click'] as const) addEventListener(ev, (e) => (e.target as Element | null)?.closest?.('.quiet') || wake(), { capture: true, passive: true }); // 「音なし」にするための指では、一瞬も鳴らさない
 }
 
 export const audio = {
@@ -195,7 +195,7 @@ export const audio = {
       warnOnce('s:' + name, `知らない効果音 '${name}'`);
       return;
     }
-    if (!ctx || !shots) return;
+    if (muted || !ctx || !shots) return;
     if (ctx.state !== 'running' && nowMs() > graceTo) return;
     shots.play(name, o);
   },

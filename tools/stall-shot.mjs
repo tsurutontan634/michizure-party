@@ -31,8 +31,10 @@ try {
   p.on('console', (m) => ['error', 'warning'].includes(m.type()) && !m.text().includes('ERR_') && console.log(m.type(), m.text().slice(0, 300)));
   await realFonts(p);
   await p.goto(pathToFileURL(html).href);
-  await p.evaluate((o) => window.shot({ ...o, at: [0] }), opt); // 1回目で書体を読み込ませる
-  await p.waitForTimeout(250);
+  // 1回目は、途中で初めて出る字の書体を取りに行かせるため。届くのを待って、撮り直す
+  await p.evaluate((o) => window.shot(o), opt);
+  await p.waitForTimeout(500);
+  await p.waitForFunction("document.fonts.status === 'loaded'", null, { timeout: 8000 }).catch(() => {});
   console.log(await p.evaluate((o) => window.shot(o), opt));
   const out = val('--out', 'stall.png');
   await p.screenshot({ path: out, fullPage: true });

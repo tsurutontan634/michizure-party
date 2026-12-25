@@ -430,5 +430,8 @@ function awards(s: S): Award[] {
 }
 registerStall<S>({
   id: 'bon', name: 'かたむき盆', how: 'かたむくお盆の上で、最後まで残れ', ctl: 'move', demo: { seed: 20, from: 330, len: 330 },
+  // 鳥になると、ジャンプのボタンは大福を落とすボタンになる
+  btnOf: (s, me) => (s.out[me] >= 0 && s.k - s.out[me] > BIRD_AT ? { A: '大福' } : {}),
+  hot: (s, me) => (s.ph === 0 && s.out[me] >= 0 && s.k - s.out[me] > BIRD_AT + 20 && s.cd[me] === 0 ? BTN.A : 0),
   init, step, result, bot, draw, onFx, awards, icon,
 });

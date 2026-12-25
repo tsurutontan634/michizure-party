@@ -824,7 +824,7 @@ export function draw(v: View, s: S, prev: S): void {
   for (const i of s.who) if (s.p[i].wt < 30) drawWave(v, s.p[i], i);
   if (v.me >= 0 && s.who.includes(v.me)) {
     const p = s.p[v.me];
-    if (p.st < 2 && s.end === 0) mark(v, v.me, p.x, p.y - (p.st ? 0 : 12), 46, s.k);
+    if (p.st < 2 && s.end === 0) mark(v, v.me, p.x, Math.max(p.y - (p.st ? 0 : 12), s.k < 200 ? 138 : 118), 46, s.k);
   }
   v.parts.draw(c, 'front');
   koiCall(v, s, kx, ky);
@@ -903,25 +903,30 @@ registerSfx('kingyo_wave', (k) => {
 /** 長い言葉が、画面の端で切れないように */
 const inX = (x: number, w: number): number => clamp(x, w, BW - w);
 const TILT = [-0.14, 0.1, -0.08, 0.14];
+let twinAt = -9;
 export function onFx(v: View, name: string, x: number, y: number, a: number, b: number): void {
   const mine = v.me === a;
   switch (name) {
     case 'kingyo_dip':
       snd(v, 'kingyo_dip', x, { who: a });
+      if (mine && b) pop(v, 'にげた!', inX(x, 60), y - 58, { size: 24, life: 0.55 });
       return v.parts.emit('kingyo_pocha', x, y, 0);
     case 'kingyo_lift':
       if (b) snd(v, 'kingyo_scoop', x, { who: a, rate: 1 + min(5, b) * 0.05 });
       else snd(v, 'kingyo_miss', x, { who: a });
       return v.parts.emit('kingyo_pocha', x, y, b ? 2 : 0);
     case 'kingyo_get':
-      return pop(v, `+${b}`, x, y - 26, { size: mine ? 34 : 24, color: col(a).light, edge: col(a).deep, tilt: TILT[a] });
+      return pop(v, `+${b}`, x + (a - 1.5) * 20, y - 24, { size: mine ? 34 : 24, color: col(a).light, edge: col(a).deep, tilt: TILT[a] });
     case 'kingyo_multi':
       if (mine) v.shake(3);
       snd(v, 'gu', x, { who: a, vol: 0.6 });
       return pop(v, `${b}匹まとめて +${b - 1}`, inX(x, 128), y < 190 ? y + 66 : y - 84, { size: mine ? 32 : 24, color: PAL.goldL, edge: col(a).deep, life: 1 });
     case 'kingyo_twin':
+      // 2匹いっしょに分け合ったときも、言葉は1回だけ
+      if (v.time >= twinAt && v.time - twinAt < 0.4) return;
+      twinAt = v.time;
       snd(v, 'bell', x);
-      return pop(v, 'ふたごだった!', inX(x, 120), y - 58, { size: 32, color: PAL.goldL, life: 1.1 });
+      return pop(v, 'ふたごだった!', inX(x, 120), y < 240 ? y + 112 : y - 126, { size: 32, color: PAL.goldL, life: 1.1 });
     case 'kingyo_rip':
       snd(v, 'kingyo_rip', x, { who: a });
       v.parts.emit('kingyo_kami', x, y, a);

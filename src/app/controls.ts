@@ -55,19 +55,25 @@ export interface PadLook {
   /** 使えないとき */
   off?: boolean;
 }
+/** 設定のボタン(≡)の置き場所。操作の場所の左上から */
+export const MENU = { x: 8, y: 7, w: 38, h: 26 };
+
 export function drawControls(c: C2D, areas: readonly Box[], d: Pick<Stall, 'ctl' | 'btn' | 'how'>, o: PadLook): void {
   const seat = o.seat < 0 ? undefined : (o.seat as Seat);
   const pulse = 0.5 + 0.5 * Math.sin(o.t * 6);
   const wide = areas.length > 1;
   const L = areas[0];
   const R = areas[wide ? 1 : 0];
-  const cy = wide ? L.y + L.h * 0.62 : L.y + Math.min(L.h * 0.5, L.h - 62);
   /** 場所 a の中の割合 u に、半径 r のボタンを置く */
   const put = (a: Box, u: number, r: number, bit: number, kind: 'left' | 'right' | 'jump' | 'act', label?: string): void =>
     touchButton(c, a.x + a.w * u, cy, r, kind, { seat, off: o.off, press: o.word & bit ? 1 : 0, hot: (o.hot ?? 0) & bit ? pulse : 0, label });
-  const jump = (a: Box, u: number, r: number): void => put(a, u, r, BTN.A, d.btn?.A ? 'act' : 'jump', d.btn?.A);
   const small = Math.min(43, wide ? L.w * 0.2 : L.w * 0.112, L.h * 0.3);
   const big = Math.min(58, wide ? R.w * 0.33 : L.w * 0.145, L.h * 0.37);
+  const pair = Math.min(66, wide ? L.w * 0.36 : L.w * 0.17, L.h * 0.4);
+  // 縦持ちの背の低い機種では、左上の設定のボタンと左の丸が重ならない所まで下げる(下は切れない所まで)
+  const [near, tall] = d.ctl === 'move' ? [small, big] : d.ctl === 'two' ? [pair, pair] : [0, big];
+  const cy = wide ? L.y + L.h * 0.62 : L.y + Math.min(Math.max(Math.min(L.h * 0.5, L.h - 62), near ? MENU.y + MENU.h + 10 + near : 0), L.h - tall * 1.13 - 1);
+  const jump = (a: Box, u: number, r: number): void => put(a, u, r, BTN.A, d.btn?.A ? 'act' : 'jump', d.btn?.A);
   switch (d.ctl) {
     case 'move':
       put(L, wide ? 0.26 : 0.15, small, BTN.LEFT, 'left');
@@ -82,9 +88,8 @@ export function drawControls(c: C2D, areas: readonly Box[], d: Pick<Stall, 'ctl'
       break;
     }
     case 'two': {
-      const r = Math.min(66, wide ? L.w * 0.36 : L.w * 0.17, L.h * 0.4);
-      put(L, wide ? 0.5 : 0.26, r, BTN.B, 'act', d.btn?.B ?? 'B');
-      jump(R, wide ? 0.5 : 0.74, r);
+      put(L, wide ? 0.5 : 0.26, pair, BTN.B, 'act', d.btn?.B ?? 'B');
+      jump(R, wide ? 0.5 : 0.74, pair);
       break;
     }
     case 'jump':

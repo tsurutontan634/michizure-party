@@ -140,10 +140,10 @@ function title(v: View, s: S): [string, string] {
   const n = v.names[o] ?? '';
   switch (s.ph) {
     case LEAD:
-    case CALL: return mine ? ['あなたの番! 好きに打て', s.ph === CALL && s.t > 66 && s.pat.filter((p) => p).length < 3 ? 'もっと! 3つ以上、打とう' : s.who.length === 2 ? '自分だけが返せたら +3' : '返せる人と、落とす人に分かれたら +3'] : [`${n}が打つ。おぼえて!`, '音が鳴るのは、打つ人のスマホだけ'];
+    case CALL: return mine ? [s.ph === LEAD ? 'あなたの番! 「さあ!」で打て' : 'あなたの番! 好きに打て', s.ph === CALL && s.t > 66 && s.pat.filter((p) => p).length < 3 ? 'もっと! 3つ以上、打とう' : s.who.length === 2 ? '自分だけが返せたら +3' : '返せる人と、落とす人に分かれたら +3'] : [`${n}が打つ。おぼえて!`, '音が鳴るのは、打つ人のスマホだけ'];
     case DEMO: return s.aut ? ['囃子方が、代わりに打つ!', `${n}は、打つ音が足りなかった`] : ['もう一度、お手本', '音が、4人のスマホを回る'.replace('4', String(s.who.length))];
     case READY:
-    case ECHO: return ['いっせいに、まねして打て!', mine && !s.aut ? '出した本人も、返せなければ 0点' : '返せたら +2'];
+    case ECHO: return ['いっせいに、まねして打て!', !mine ? '返せたら +2' : s.aut ? '打つ音が足りなかったので、今回は 0点' : '出した本人も、返せなければ 0点'];
     default: return ['', ''];
   }
 }
@@ -182,7 +182,7 @@ function single(v: View, s: S): void {
   const col = back ? seatCol(Math.max(0, mine)).base : seatCol(owner(s)).base;
   const t = back ? backT(s) + v.a : s.ph === DEMO ? s.t + v.a : callT(s) + v.a;
   ball(c, t, ROW, 54, s.ph === DEMO ? PAL.goldD : col);
-  text(c, b, 270, 196, { size: 20, weight: 800, align: 'center', base: 'middle', color: b.startsWith('もっと') ? PAL.redD : PAL.inkL, max: 450 });
+  text(c, b, 270, 191, { size: 20, weight: 800, align: 'center', base: 'middle', color: b.startsWith('もっと') ? PAL.redD : PAL.inkL, max: 450 });
 }
 const rowsH = (s: S): number => RY - TOP + RH * s.who.length + 26;
 /** 判定: お手本と、全員の打った音を段に並べる */

@@ -11,7 +11,7 @@ button, input { font: inherit; color: inherit; touch-action: manipulation; }
 /* 題名 */
 #title { position: absolute; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; box-sizing: border-box;
   padding: 10px 18px calc(16px + env(safe-area-inset-bottom, 0px)); }
-#title.wide { left: auto; top: 0; justify-content: center; width: var(--side, 220px); padding: 8px 10px; gap: 16px; }
+#title.wide { left: auto; right: env(safe-area-inset-right, 0px); top: 0; justify-content: center; width: var(--side, 220px); padding: 8px 10px; gap: 16px; }
 .btn { pointer-events: auto; box-sizing: border-box; border: 3px solid var(--ink); border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: 0 6px 0 var(--paperX), 0 9px 0 var(--ink);
   font-family: "Dela Gothic One", "M PLUS Rounded 1c", sans-serif; font-weight: 400; letter-spacing: .02em; cursor: pointer; padding: 0 14px; -webkit-appearance: none; appearance: none; }
 .btn:active, .btn.down { transform: translateY(6px); box-shadow: 0 0 0 var(--paperX), 0 3px 0 var(--ink); }
@@ -20,8 +20,9 @@ button, input { font: inherit; color: inherit; touch-action: manipulation; }
 .btn.mid { height: 48px; font-size: 18px; }
 #title .row { display: flex; gap: 14px; width: min(100%, 330px); }
 #title .row .btn { flex: 1; white-space: nowrap; padding: 0 6px; }
+#title.wide .btn { max-width: 300px; }
 #title.wide .btn.big { width: 100%; height: 58px; font-size: 21px; padding: 0 6px; }
-#title.wide .row { width: 100%; flex-direction: column; gap: 18px; }
+#title.wide .row { width: 100%; flex-direction: column; align-items: center; gap: 18px; }
 #title.wide .row .btn { flex: none; width: 100%; height: 48px; }
 #title.wide .pill { font-size: 12px; padding: 6px 10px; }
 .pill { pointer-events: auto; border: 2px solid rgba(255, 252, 243, .5); background: rgba(20, 18, 31, .55); color: var(--paperL); border-radius: 999px; font-size: 14px; padding: 7px 16px; -webkit-appearance: none; appearance: none; }
@@ -44,10 +45,25 @@ button, input { font: inherit; color: inherit; touch-action: manipulation; }
 .digits span.now { border-color: var(--michi); }
 .keys { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 6px; }
 .keys .btn { margin: 0 !important; height: 52px; font-size: 24px; }
-.keys .btn.word { font-size: 15px; }
+.keys .btn.word { font-size: 15px; white-space: nowrap; padding: 0 4px; }
 .set { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; font-size: 16px; }
 .set small { display: block; font-size: 12px; font-weight: 700; opacity: .7; line-height: 1.4; }
 .switch { flex: none; width: 66px; height: 36px; border: 3px solid var(--ink); border-radius: 99px; background: #c3bfca; position: relative; padding: 0; -webkit-appearance: none; appearance: none; }
 .switch::after { content: ""; position: absolute; top: 3px; left: 4px; width: 24px; height: 24px; border-radius: 50%; background: var(--paperL); border: 0; box-shadow: 0 0 0 2px var(--ink); transition: left .12s; }
 .switch.on { background: #5aa845; }
 .switch.on::after { left: 32px; }
+
+/* 横持ちの背の低い画面では、紙を横に広げて、送らなくても全部見えるようにする */
+@media (max-height: 430px) and (orientation: landscape) {
+  .sheet { padding: 12px 18px 14px; }
+  .sheet h2 { margin-bottom: 8px; }
+  .sheet:has(.keys), .sheet:has(.set), .sheet:has(.two) { width: min(100%, 560px); }
+  .keys { grid-template-columns: repeat(6, 1fr); }
+  .digits span { height: 50px; }
+  .sheet:has(.set), .sheet:has(.two) { display: grid; grid-template-columns: 1fr 1fr; column-gap: 18px; align-items: center; }
+  .sheet:has(.set) h2, .sheet:has(.two) h2 { grid-column: 1 / -1; }
+  .sheet:has(.set) .btn:last-child:nth-child(even) { grid-column: 1 / -1; }
+  .sheet:has(.two) canvas { grid-column: 1; grid-row: 2 / 4; }
+  .sheet:has(.two) p { grid-column: 1; grid-row: 4; }
+  .sheet:has(.two) .two, .sheet:has(.two) label, .sheet:has(.two) > .btn { grid-column: 2; }
+}

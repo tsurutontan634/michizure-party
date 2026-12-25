@@ -11,7 +11,7 @@
 //   計算し直しを何コマかに分けられるので、先読みが深くても、1コマの計算の量には上限がある。
 import type { Cue, Fx, Look, Seat, Sim } from '../core/types.ts';
 import { clone, hashState } from '../core/state.ts';
-import { holdOn, isEdge } from '../core/pad.ts';
+import { isEdge } from '../core/pad.ts';
 import { FxLog } from './fxlog.ts';
 import type { Row } from './packet.ts';
 import { Recorder } from './record.ts';
@@ -30,8 +30,8 @@ export interface BoardOptions<W> {
   sim: Sim<W>;
   /** 音と粒。1つの出来事につき1回だけ、tick の終わりに呼ばれる */
   fx?: Fx;
-  /** 先読みの中で起きても、確かになるまで fx に知らせない出来事(勝った、落ちた、など、間違いだと困るもの) */
-  wait?: (name: string) => boolean;
+  /** 先読みの中で起きても、確かになるまで fx に知らせない出来事(勝った、落ちた、など、間違いだと困るもの)。a と b は、その出来事に付いた数(ふつう a は席) */
+  wait?: (name: string, a: number, b: number) => boolean;
   /** 盤面の計算が例外を出した。省くと console.error に1種類1回だけ出す */
   onError?: (e: unknown) => void;
   onDesync?: (d: DesyncInfo) => void;
@@ -178,7 +178,8 @@ export abstract class Board<W> {
       this.carryAt = t;
       return;
     }
-    for (let i = 0, w = merge(this.carry, word); i < k; i++, w = holdOn(word)) this.mine[this.head++ & MASK] = w;
+    // 画面が遅い端末では、1回の word が何フレーム分にもなる。一覧の番号も続けたままにする(間を空けると、1回押しただけで何度も押したことになる)
+    for (let i = 0, w = merge(this.carry, word); i < k; i++, w = word) this.mine[this.head++ & MASK] = w;
     this.carry = 0;
     this.lastWord = word;
   }

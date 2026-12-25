@@ -38,7 +38,7 @@ async function run(o: ShotOpt): Promise<string> {
     const { seed = 1, from = 0, len = 420 } = d.demo ?? {};
     o = { ...o, seed, lv: [0, 1, 2, 3].map((i) => (i === o.me ? 2 : 1)), at: [0, 0.2, 0.4, 0.6, 0.8, 1].map((k) => Math.round(from + (len - 1) * k)), cols: 6 };
   }
-  let s = d.init({ who: [...who], seed: o.seed });
+  let s = d.init({ who: [...who], seed: o.seed, ...(o.demo ? { demo: true } : {}) });
   let prev = clone(s);
   const mem: any[] = [{}, {}, {}, {}];
   const r = o.demo ? (): number => (r7 = (Math.imul(r7, 1103515245) + 12345) >>> 0) / 4294967296 : lcg(o.seed * 3 + 1);
@@ -49,6 +49,7 @@ async function run(o: ShotOpt): Promise<string> {
     c: null as any, w: BW, h: BH, px: (o.w / BW) * o.px, me: o.me as Seat, loud: false, bots: [true, true, true, true], time: 0, dt: 1 / 60, a: 1, parts,
     names: ['タビ', 'ミチ', 'ヅレ', 'ナサケ'], looks: [0, 1, 2, 3].map(() => ({ hat: 0, color: 0 })), shake: (n) => (shake = Math.max(shake, n)),
   };
+  if (o.demo) v.demo = true;
   clearPops();
   const note: string[] = [];
   const scratch = document.createElement('canvas');

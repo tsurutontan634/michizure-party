@@ -56,21 +56,25 @@ export function recall(): Promise<Memory> {
     const own = read('sessionStorage');
     if (own && (!locks || (await claim(locks, own.token, 700)))) return own;
     const last = locks && read('localStorage');
-    if (last && last.token !== own?.token && (await claim(locks, last.token, 50))) return last;
+    if (last && last.token !== own?.token && (await claim(locks, last.token, 0))) return last;
     const m = { token: randomId(16) };
-    if (locks) void claim(locks, m.token, 50);
+    if (locks) void claim(locks, m.token, 0);
     write(m);
     return m;
   })();
   return recalled;
 }
-/** この札を使う権利を、ページが閉じるまで持つ。読み込み直しの直後は、前のページが手放すまで少し待つ */
+/**
+ * この札を使う権利を、ページが閉じるまで持つ。
+ * wait が 0 なら、いま空いているかだけを見る。読み込み直しの直後は、前のページが手放すまで少し待つ(ミリ秒)。
+ * (「短い時間だけ待つ」で代用すると、機械が混んでいるときに、空いている札を取りそこねる)
+ */
 function claim(locks: LockManager, token: string, wait: number): Promise<boolean> {
   return new Promise((ok) => {
     locks
-      .request(`${NAME}-${token}`, { signal: AbortSignal.timeout(wait) }, () => {
-        ok(true);
-        return new Promise(() => {});
+      .request(`${NAME}-${token}`, wait ? { signal: AbortSignal.timeout(wait) } : { ifAvailable: true }, (lock) => {
+        ok(!!lock);
+        return lock ? new Promise(() => {}) : undefined;
       })
       .catch((e) => ok(e?.name !== 'TimeoutError' && e?.name !== 'AbortError')); // 鍵の仕組み自体が使えないなら、気にせず使う
   });

@@ -40,10 +40,15 @@ function walk(b: Body, tx: number, ty: number, m: any): number {
         }
       }
     } else if (there < here) {
-      // 近い方の端から降りる
-      const d = gapX(b.x, tx);
-      gx = b.x + (d === 0 ? b.face * 99 : d > 0 ? 99 : -99);
+      // 相手のいる方の端から降りる。降りるまで向きを変えない(真上で行ったり来たりしないように)
+      if (m.dn !== here) {
+        const d = gapX(b.x, tx);
+        m.dn = here;
+        m.dd = d === 0 ? b.face : d > 0 ? 1 : -1;
+      }
+      gx = b.x + m.dd * 99;
     }
+    if (there >= here) m.dn = -1;
   }
   const d = gapX(b.x, gx);
   let w = Math.abs(d) < 7 ? 0 : d > 0 ? word('R') : word('L');
@@ -91,6 +96,13 @@ function think(s: S, i: number, m: any, r: () => number, lv: number): number {
     const q = free.find((p) => p[0] === m.aim)!;
     // 上手な人は、逃げる先を読む
     const lead = byLv(lv, [-12, 0, 16]) * (gapX(b.x, q[1]) > 0 ? 1 : -1);
+    // 同じ向きに逃げ続ける相手は、追いかけても差が縮まらない。反対へ回って、端の向こうで待ちぶせる
+    const gap = gapX(b.x, q[1]);
+    const run = Math.abs(gap) > 70 && Math.abs(gap) < 230 && levelOf(q[2]) === levelOf(b.y) ? (gap > 0 ? 1 : -1) : 0;
+    if (run && run === m.run) m.runN++;
+    else if (run || Math.abs(gap) <= 70) (m.run = run), (m.runN = 0);
+    if (m.runN > byLv(lv, [130, 60, 40])) (m.back = m.n + 60), (m.backD = -run), (m.runN = 0);
+    if (m.n < (m.back ?? 0) && Math.abs(gap) > 60 && gap * m.backD < 0) return walk(b, b.x + m.backD * 99, b.y, m);
     let w = walk(b, q[1] + lead, q[2], m);
     // 相手がすぐ上に跳んだら、つられて跳ぶ
     if (b.on && !m.was && Math.abs(gapX(b.x, q[1])) < 70 && q[2] < b.y - 30 && r() < byLv(lv, [0.04, 0.1, 0.2])) (w |= word('A')), (m.was = 1);
@@ -155,8 +167,8 @@ function awards(s: S): Award[] {
 }
 
 registerStall<S>({
-  id: 'hanabi', name: '花火おに', how: '花火玉を押しつけろ。残り秒は、持つ人だけ', ctl: 'move',
-  demo: { seed: 3, from: 412, len: 345 },
+  id: 'hanabi', name: '花火おに', how: '花火玉を押しつけろ! 秒数は、持つ人だけ見える', ctl: 'move',
+  demo: { seed: 113, from: 597, len: 380 },
   init, step, result, bot, draw, onFx, awards,
   icon,
 });

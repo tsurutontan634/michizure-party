@@ -188,7 +188,7 @@ export class GuestBoard<W> extends Board<W> {
         const to = this.head + Math.round(err);
         if (err > 100) this.restart(to);
         else {
-          const w = this.head > 0 ? holdOn(this.mine[(this.head - 1) & MASK]) : 0;
+          const w = this.head > 0 ? this.mine[(this.head - 1) & MASK] : 0;
           while (this.head < to) this.mine[this.head++ & MASK] = w;
           this.clock += Math.round(err);
         }

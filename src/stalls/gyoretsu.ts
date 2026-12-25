@@ -219,9 +219,10 @@ function step(s: S, pads: Pads, fx: Fx): void {
         p.y0 = p.y;
         p.cd = WAIT;
         if (p.br > 0 && !own && s.c[i] > 0) {
-          // 息が整う前に出た。小判を1枚ポロッ。後ろの人が拾える
-          spill(s, i, 1, s.cam + p.x + 40, s.cam + p.x, p.y - 40);
-          fx('gyoretsu_drop', p.x, p.y - 60, i);
+          // 息が整う前に出た。小判を2枚ポロッ。後ろの人が拾える(1枚だと、連打して先頭に居座る方が得になる)
+          const had = s.c[i];
+          spill(s, i, 2, s.cam + p.x + 40, s.cam + p.x, p.y - 40);
+          fx('gyoretsu_drop', p.x, p.y - 60, i, had - s.c[i]);
         }
         p.br = BREATH;
         s.nSaki[i]++;

@@ -7,7 +7,7 @@ import { bow, medal, panel, stamp, text, textWidth, wrapText } from '../art/ui.t
 import { clamp, lerp, smooth } from '../core/dmath.ts';
 import { BH, BW } from '../core/types.ts';
 import type { Seat, View } from '../core/types.ts';
-import { TIE_AT, YARD, isLast, leaders, rankPt, readyAt } from '../game/director.ts';
+import { HOW_MAX, RESULT_MAX, TIE_AT, YARD, isLast, leaders, rankPt, readyAt } from '../game/director.ts';
 import { PICK, awake, seated } from '../game/world.ts';
 import type { ChooseScene, FinalScene, HowScene, ListScene, LobbyScene, ResultScene, TieScene, World } from '../game/world.ts';
 import { STALLS, fmtScore, stallOf } from '../stalls/index.ts';
@@ -29,6 +29,10 @@ export interface App {
   solo: boolean;
   digits: string;
   demo: Demo | null;
+  /** 横持ちか */
+  wide: boolean;
+  /** 親が、ほかの人の札を押した */
+  seat(i: number): void;
   pick(n: number): void;
   open(what: 'qr' | 'menu' | 'me'): void;
 }
@@ -96,7 +100,7 @@ export function lobby(a: App, s: LobbyScene, ps: LobbyScene): void {
     const x = 10 + i * 131;
     const mine = i === a.me;
     const free = !mine && q.on !== 1;
-    const go = mine ? () => a.open('me') : free ? () => a.pick(PICK.SEAT + i) : null;
+    const go = mine ? () => a.open('me') : free ? () => a.pick(PICK.SEAT + i) : a.host ? () => a.seat(i) : null;
     const down = go && ui.down('seat' + i) ? 3 : 0;
     if (go) ui.hit('seat' + i, x, 72, 127, 126, go);
     c.save();
@@ -203,9 +207,10 @@ export function list(a: App, _s: ListScene): void {
     const down = ui.down(key) ? 3 : 0;
     ui.hit(key, x + 4, y + 4, cw - 8, ch - 8, () => a.pick(PICK.ITEM + i));
     panel(c, x + 5, y + 4 + down, cw - 10, ch - 12, { kind: 'paper', r: 14 });
-    const r = Math.min(cw * 0.3, ch * 0.31);
-    disc(c, x + cw / 2, y + ch * 0.42 + down, r, d.id, v.time);
-    label(c, d.name, x + cw / 2, y + ch - 28 + down, cols > 3 ? 18 : 21, { color: PAL.ink, max: cw - 24 });
+    // 絵の丸と、下の名前が重ならない大きさに
+    const r = Math.min(cw * 0.3, (ch - 62) / 2);
+    disc(c, x + cw / 2, y + 15 + r + down, r, d.id, v.time);
+    label(c, d.name, x + cw / 2, y + ch - 25 + down, cols > 3 ? 18 : 21, { color: PAL.ink, max: cw - 24 });
   });
 }
 /** 屋台の丸い絵 */
@@ -275,6 +280,7 @@ export function how(a: App, s: HowScene): void {
   ui.button(c, 'ready', did ? 'みんなを待つ' : 'いくぞ!', 175, 530, 190, 52, did || me < 0 ? null : () => a.pick(PICK.START), { color: PAL.michi, dark: PAL.michiD, size: did ? 21 : 28, hot: !did, done: !!did });
   const px = [48, 118, 422, 492];
   who.forEach((i, n) => chip(c, i, px[who.length < 3 ? n * 3 : n], 556, 22, { mood: s.ready[i] ? 'happy' : 'normal', off: !s.ready[i], check: !!s.ready[i] }));
+  timeBar(c, 1 - s.k / HOW_MAX, 593); // 押さなくても、これが尽きると始まる
 }
 
 // ───────── 結果 ─────────
@@ -315,13 +321,16 @@ export function result(a: App, s: ResultScene): void {
     if (w.cup && t > 62) {
       const k = clamp((t - 62) / 10, 0, 1);
       c.save();
-      c.translate(x, top - 112 + (1 - k) * 14);
+      c.translate(x, top - 122 + (1 - k) * 14); // 自分の目印(▼)に重ねない
       const z = 0.6 + 0.4 * smooth(k);
       c.scale(z, z);
       label(c, `+${s.gain[i]}`, 0, 0, 30, { font: 'head', color: PAL.goldL, stroke: col.deep });
       c.restore();
     }
+    // 「つぎへ」を押した人。まだの人を待っていると分かるように
+    if (s.k > readyAt(s) && s.ready[i]) tick(c, x + 40, top + 26, 11);
   });
+  if (s.k > readyAt(s)) timeBar(c, 1 - (s.k - readyAt(s)) / RESULT_MAX, 548);
   if (s.sel && t > TIE_AT) ties(a, s, t - TIE_AT);
   else if (t > 90) awards(a, s, t - 90);
   if (w.cup && t > readyAt(s) - 20) standing(a, clamp((t - readyAt(s) + 20) / 16, 0, 1));
@@ -391,10 +400,13 @@ export function choose(a: App, s: ChooseScene, max: number): void {
   const c = v.c;
   ground(v);
   const mine = s.who === a.me && awake(w, s.who);
+  // 機械の方が点が低いこともある。そのときは「最下位」と言わない
+  const pt = w.cup?.pt ?? [0, 0, 0, 0];
+  const low = seated(w).every((i) => pt[i] >= pt[s.who]) && seated(w).some((i) => pt[i] > pt[s.who]);
   head(c, 'つぎの屋台', 12, { size: 30, w: 300 });
   chip(c, s.who, 60, 108, 26, { mood: 'smug' });
-  label(c, mine ? 'いま最下位のあなたが、えらべる!' : `${nameOf(w, s.who)}がえらんでいます`, 100, 98, 23, { align: 'left', max: 430, color: mine ? PAL.goldL : INK });
-  label(c, mine ? '得意な屋台で追いつけ' : 'やりたい屋台があれば、声で頼みこめ', 100, 126, 18, { align: 'left', max: 430, color: fade(INK, 0.75) });
+  label(c, mine ? (low ? 'いま最下位のあなたが、えらべる!' : 'あなたが、えらぶ番!') : `${nameOf(w, s.who)}がえらんでいます`, 100, 98, 23, { align: 'left', max: 430, color: mine ? PAL.goldL : INK });
+  label(c, mine ? (low ? '得意な屋台で追いつけ' : 'つぎに遊びたい屋台を1つ押す') : 'やりたい屋台があれば、声で頼みこめ', 100, 126, 18, { align: 'left', max: 430, color: fade(INK, 0.75) });
   const n = s.cards.length;
   s.cards.forEach((id, i) => {
     const d = stallOf(id)!;
@@ -477,7 +489,7 @@ export function tie(a: App, s: TieScene, max: number): void {
 export function final(a: App, s: FinalScene): void {
   const { v, w, ui } = a;
   const c = v.c;
-  const who = seated(w);
+  const who = seated(w).filter((i) => s.rank[i] >= 0); // 表彰の途中で入った人には、順位が無い
   const t = s.k + v.a;
   fair(v, t < 60 ? 0.55 : 0.12);
   const order = [...who].sort((i, j) => s.rank[i] - s.rank[j] || i - j);
@@ -499,37 +511,45 @@ export function final(a: App, s: FinalScene): void {
   c.restore();
   // 主役たち
   win.forEach((i, n) => {
-    const x = 270 + (n - (win.length - 1) / 2) * 130;
-    const hop = Math.abs(Math.sin(v.time * 5 + n)) * 18;
-    shade(c, x, 312, 44);
-    hero(v, i, x, 308 - hop, { act: 'cheer', mood: 'happy', scale: win.length > 2 ? 2.4 : 3.4, face: 1 });
+    const x = 270 + (n - (win.length - 1) / 2) * (win.length > 3 ? 120 : 130);
+    const hop = Math.abs(Math.sin(v.time * 5 + n)) * 16;
+    shade(c, x, 304, 44);
+    hero(v, i, x, 300 - hop, { act: 'cheer', mood: 'happy', scale: [3.1, 3.1, 2.3, 1.9][win.length - 1], face: 1 });
   });
-  // 順位
+  // 順位。下を神輿が通るので、2列に詰める
   order.forEach((i, n) => {
-    const y = 330 + n * 38;
+    const x = order.length < 3 ? 145 : 14 + (n % 2) * 262;
+    const y = 318 + (order.length < 3 ? n : n >> 1) * 36;
     const p = smooth(clamp((t - 100 - n * 10) / 12, 0, 1));
     c.save();
     c.globalAlpha *= p;
-    panel(c, 96, y, 348, 34, { kind: 'dark', r: 9 });
-    label(c, `${s.rank[i] + 1}位`, 128, y + 18, 20, { font: 'head', color: s.rank[i] ? INK : PAL.goldL });
-    drawFace(c, i as Seat, 172, y + 21, 11, s.rank[i] ? 'normal' : 'happy');
-    label(c, nameOf(w, i) + (i === a.me ? '(あなた)' : ''), 192, y + 18, 20, { align: 'left', max: 160 });
-    label(c, `${w.cup?.pt[i] ?? 0}点`, 430, y + 18, 22, { align: 'right', font: 'head', color: PAL.goldL });
+    panel(c, x, y, 250, 33, { kind: 'dark', r: 9 });
+    if (i === a.me) {
+      c.strokeStyle = SEAT_COL[i as Seat].base;
+      c.lineWidth = 3;
+      c.beginPath();
+      c.roundRect(x + 1, y + 1, 248, 31, 9);
+      c.stroke();
+    }
+    label(c, `${s.rank[i] + 1}位`, x + 28, y + 17, 19, { font: 'head', color: s.rank[i] ? INK : PAL.goldL });
+    drawFace(c, i as Seat, x + 64, y + 20, 11, s.rank[i] ? 'normal' : 'happy');
+    label(c, nameOf(w, i), x + 82, y + 17, 19, { align: 'left', max: 106 });
+    label(c, `${w.cup?.pt[i] ?? 0}点`, x + 240, y + 17, 20, { align: 'right', font: 'head', color: PAL.goldL, max: 50 });
     c.restore();
   });
   parade(a, s, win[0] ?? 0, t);
   v.parts.draw(c, 'front');
   if (t > 300) {
     // 続け方。だれが押してもよい
-    ui.button(c, 'again', 'もう1回', 96, 544 - 58, 166, 46, () => a.pick(PICK.START), { color: PAL.michi, dark: PAL.michiD, size: 23, hot: true });
-    ui.button(c, 'room', '部屋へ戻る', 278, 544 - 58, 166, 46, () => a.pick(PICK.BACK), { size: 22 });
+    ui.button(c, 'again', 'もう1回', 96, 394, 166, 42, () => a.pick(PICK.START), { color: PAL.michi, dark: PAL.michiD, size: 23, hot: true });
+    ui.button(c, 'room', '部屋へ戻る', 278, 394, 166, 42, () => a.pick(PICK.BACK), { size: 22 });
   }
 }
 /** スマホを横に並べると1本につながる道を、優勝した人の神輿が渡っていく */
 function parade(a: App, s: FinalScene, win: number, t: number): void {
   const { v, w } = a;
   const c = v.c;
-  const men = w.seats.flatMap((q, i) => (q.on === 1 ? [i] : []));
+  const men = w.seats.flatMap((q, i) => (q.on === 1 && q.away !== 2 ? [i] : [])); // 出て行った人のスマホは、もう無い
   const at = Math.max(0, men.indexOf(a.me));
   const all = Math.max(1, men.length);
   const y = 596;
@@ -550,7 +570,8 @@ function parade(a: App, s: FinalScene, win: number, t: number): void {
     label(c, '左から', 58, 140, 15, { color: PAL.goldL });
     label(c, `${at + 1}番目`, 58, 166, 22, { font: 'head', max: 84 });
     panel(c, 436, 122, 92, 66, { kind: 'dark', r: 12 });
-    label(c, 'スマホを', 482, 142, 15, { color: PAL.goldL });
+    // 横持ちだと、盤面の両脇で道が切れる
+    label(c, a.wide ? '縦に持って' : 'スマホを', 482, 142, a.wide ? 14 : 15, { color: PAL.goldL });
     label(c, '並べて!', 482, 166, 19, { font: 'head', max: 84 });
     c.restore();
   }
@@ -570,7 +591,7 @@ function mikoshi(v: View, x: number, y: number, win: number): void {
   c.fillRect(-42, -30, 84, 24);
   c.fillStyle = PAL.gold;
   c.fillRect(-46, -34, 92, 6);
-  hero(v, win, 0, -34, { act: 'cheer', mood: 'happy', scale: 1.35, face: 1 });
+  hero(v, win, 0, -34, { act: 'cheer', mood: 'happy', scale: 1.1, face: 1 });
   c.restore();
 }
 export { tick, textWidth };

@@ -27,6 +27,7 @@ let softT = -1;
 let softK = -1;
 function place(v: View, s: S, prev: S): Soft[] {
   const dt = clamp((v.time - softT) * 60, 0, 6);
+  const go = s.k > LIMIT ? 0 : dt; // 時間切れの後は、だれも進まない
   if (soft.length !== s.dn.length || s.k < softK - 30 || s.k > softK + 90 || v.time < softT) soft = [];
   softT = v.time;
   softK = s.k;
@@ -37,8 +38,8 @@ function place(v: View, s: S, prev: S): Soft[] {
     const q = (soft[i] ??= { x, y, ex: 0, ey: 0 });
     // 前に描いた所から、いまの速さで進んだはずの所。そこから離れすぎていたら、ずれとして持つ
     const self = d.own >= 0 && d.own === v.me;
-    const jx = x - (q.x + d.vx * dt);
-    const jy = y - (q.y + (d.on ? 0 : d.vy * dt));
+    const jx = x - (q.x + d.vx * go);
+    const jy = y - (q.y + (d.on ? 0 : d.vy * go));
     const keep = 0.8 ** dt;
     q.ex *= keep;
     q.ey *= keep;
@@ -186,7 +187,8 @@ function burst(v: View, s: S, i: number): void {
   const c = v.c;
   const d = s.dn[s.at[i]];
   const col = seatCol(i);
-  const z = (k < 9 ? 0.3 + (k / 9) * 0.86 : 1 + 0.16 * Math.max(0, 1 - (k - 9) / 7)) * (k > 58 ? (66 - k) / 8 : 1);
+  const z = (k < 9 ? 0.3 + (k / 9) * 0.86 : 1 + 0.16 * Math.max(0, 1 - (k - 9) / 7)) * (k > 58 ? (66 - k) / 8 : 1) * clamp((12 - s.end) / 10, 0, 1); // 終わりの種明かしの前に、しまう
+  if (z <= 0) return;
   const x = clamp(d.x, 62, 478);
   const y = Math.max(132, d.y - 96);
   c.save();
@@ -196,7 +198,7 @@ function burst(v: View, s: S, i: number): void {
   spiky(c, 62, col.light);
   stuffed(c, i as Seat, 29, col, v.time * 14);
   c.restore();
-  text(c, `${v.names[i] ?? ''}!`, x, y + 56, { size: 24, font: 'head', align: 'center', base: 'middle', color: PAL.paperL, stroke: col.deep, strokeW: 5, max: 170, alpha: clamp(k / 8, 0, 1) * clamp((66 - k) / 8, 0, 1) });
+  text(c, `${v.names[i] ?? ''}!`, x, y + 56, { size: 24, font: 'head', align: 'center', base: 'middle', color: PAL.paperL, stroke: col.deep, strokeW: 5, max: 170, alpha: clamp(k / 8, 0, 1) * clamp((66 - k) / 8, 0, 1) * clamp((12 - s.end) / 10, 0, 1) });
 }
 
 /** 踏んだ相手が人形だったとき: へのへのもへじを大きく見せる */
@@ -363,7 +365,10 @@ function onFx(v: View, name: string, x: number, y: number, a: number, b: number)
     case 'bake_miss':
       snd(v, 'bake_miss', x, a === me ? { who: a } : {});
       v.parts.emit('star', x, y - 60);
-      if (a === me) v.shake(5);
+      if (a === me) {
+        v.shake(5);
+        if (b) pop(v, `-${b}`, x, y - 176, { size: 34, color: PAL.michiL, life: 1 });
+      }
       break;
     case 'bake_smoke':
       snd(v, 'shrink', x);
@@ -421,6 +426,6 @@ function icon(c: C2D, r: number, t: number): void {
 }
 registerStall<S>({
   id: 'bake', name: '化け合戦', how: '人形のふりで団子を食べ、あやしい頭を踏む', ctl: 'move', unit: '本', music: 'mini_groove',
-  demo: { seed: 153, from: 405, len: 330 },
+  demo: { seed: 47, from: 290, len: 340 },
   init, step, result, bot, draw, onFx, awards, icon,
 });

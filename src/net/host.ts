@@ -214,7 +214,8 @@ export class HostBoard<W> extends Board<W> {
       if (c.late.length === 0) return (c.last = w);
       this.queue(c, w);
     } else this.filled[s]++;
-    return (c.last = c.late.length > 0 ? c.late.shift()! : holdOn(c.last));
+    // 一覧の番号も、そのまま続ける。いちど消すと、遅れて届いた続きが、もう1回押したことになる
+    return (c.last = c.late.length > 0 ? c.late.shift()! : c.last);
   }
   /** 遅れた入力を列に入れる。動かしているだけの途中の分は、最後の1つにまとめる */
   private queue(c: Conn, w: number): void {
@@ -289,11 +290,11 @@ export class HostBoard<W> extends Board<W> {
     const m = c.seat > 0 ? this.members[c.seat] : null;
     if (m?.conn === c) m.conn = null;
   }
-  /** 席の人を外す。same = 同じ端末からは、もう入れない */
-  kick(seat: Seat): void {
+  /** 席の人を外す。ban なら、同じ端末からは、もう入れない。false なら、席を空けるだけ(戻ってきたら、また入れる) */
+  kick(seat: Seat, ban = true): void {
     const m = this.members[seat];
     if (!m || seat === 0) return;
-    if (m.token) this.banned.add(m.token);
+    if (ban && m.token) this.banned.add(m.token);
     if (m.conn) this.refuse(m.conn, 'kicked');
     this.vacate(m);
   }

@@ -252,11 +252,11 @@ function boom(s: S, q: Bomb, fx: Fx): void {
   b.stun = AFTER + GAP;
   b.vx = 0;
   s.candy = [];
-  // 近くの人は、爆風でころんと飛ばされる(点は減らない)
+  // 近くの人は、爆風でころんと飛ばされる(点は減らない)。先に黒こげになった人は、そのまま
   for (const j of s.who) {
     const o = s.b[j];
     const dx = gapX(b.x, o.x);
-    if (j === i || Math.abs(dx) > 120 || Math.abs(o.y - b.y) > 90 || bombOf(s, j)) continue;
+    if (j === i || s.soot[j] || Math.abs(dx) > 120 || Math.abs(o.y - b.y) > 90 || bombOf(s, j)) continue;
     o.vx = dx < 0 ? -8 : 8;
     o.vy = -6;
     o.on = 0;

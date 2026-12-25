@@ -10,6 +10,8 @@ export interface StallArg {
   seed: number;
   /** 最後の屋台か(点が2倍。中身は変えなくてよい) */
   last?: boolean;
+  /** 遊び方の見本か。長い流れの屋台は、早回しにしてよい */
+  demo?: boolean;
 }
 export interface Outcome {
   /** 席ごとの順位。0=1位。同着は同じ番号。出ていない席は -1 */
@@ -58,6 +60,8 @@ export interface Stall<S = any> {
   onFx?(v: View, name: string, x: number, y: number, a: number, b: number): void;
   /** 下のボタンを「ここを押せ」と光らせたいとき。me の人に光らせるビット(BTN.A | BTN.B など)を返す。描くだけで、入力には影響しない */
   hot?(s: S, me: number): number;
+  /** 盤面に置く小さなボタン。離すと番号が pad.pick に入る(10〜30 を使う)。絵は、屋台が draw で描く */
+  taps?(s: S, me: number): { key: string; x: number; y: number; w: number; h: number; pick: number }[];
   /** 結果の一言。1人1つまで。茶化す */
   awards?(s: S, o: Outcome): Award[];
   /** 一覧の札の絵。(0,0) を中心に、半径 r の丸に収める */

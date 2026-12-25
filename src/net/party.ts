@@ -254,9 +254,9 @@ export class Party<W> {
     Object.assign(this.me, p);
     this.board?.setMe(p);
   }
-  /** 親だけ: その席の人を外す。同じ端末からは、もう入れない */
-  kick(seat: Seat): void {
-    if (this.board instanceof HostBoard) this.board.kick(seat);
+  /** 親だけ: その席の人を外す。同じ端末からは、もう入れない(ban を false にすると、席を空けるだけ) */
+  kick(seat: Seat, ban = true): void {
+    if (this.board instanceof HostBoard) this.board.kick(seat, ban);
   }
 
   // ---- 始める・終わる ----
@@ -316,12 +316,15 @@ export class Party<W> {
     if (this.over) return;
     if (this.board instanceof HostBoard) this.board.close();
     else this.board?.bye();
-    if (this.memory?.room) {
-      delete this.memory.room;
-      if (!this.o.memory) write(this.memory);
-    }
+    this.forgetRoom();
     this.end();
     this.set('idle');
+  }
+  /** もう戻れない部屋を、記憶から消す */
+  private forgetRoom(): void {
+    if (!this.memory?.room) return;
+    delete this.memory.room;
+    if (!this.o.memory) write(this.memory);
   }
   private end(): void {
     this.over = true;
@@ -566,6 +569,7 @@ export class Party<W> {
   /** 入れなかった。もう試さない */
   private refuse(why: Refusal): void {
     this.ended = why;
+    if (why === 'closed' || why === 'kicked') this.forgetRoom();
     this.update();
     this.end();
   }

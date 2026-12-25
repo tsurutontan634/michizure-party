@@ -27,7 +27,8 @@ export interface Cup {
 export type Req =
   | { t: 'lobby' }
   | { t: 'list' }
-  | { t: 'how'; id: string }
+  /** cup=新しい大会の1軒目 */
+  | { t: 'how'; id: string; cup?: true }
   | { t: 'play'; id: string }
   | { t: 'choose' }
   | { t: 'tie'; id: string }
@@ -74,7 +75,7 @@ export interface World {
 /** 一覧や待合室で押せる物の番号(pad.pick)。30まで */
 export const PICK = {
   START: 0, LIST: 1, LEN: 2, CPU: 3, BACK: 4,
-  /** 5+席: その主役に替わる(自分の札なら、かぶり物を替える) */
+  /** 5+席: その主役に替わる */
   SEAT: 5,
   /** 親だけ: 途中でやめて待合室へ */
   ABORT: 9,

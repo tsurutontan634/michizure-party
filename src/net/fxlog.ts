@@ -74,13 +74,13 @@ export class FxLog {
    * 新しく起きた出来事を知らせる。frame は今の盤面番号。
    * sure より前のフレームは、もう計算し直しで変わらない。wait が真の出来事は、確かになってから知らせ、外れた先読みなら鳴らさない
    */
-  flush(frame: number, out: Fx | undefined, sure = Infinity, wait?: (name: string) => boolean): void {
+  flush(frame: number, out: Fx | undefined, sure = Infinity, wait?: (name: string, a: number, b: number) => boolean): void {
     if (this.fresh.length > 0) {
       const list = this.fresh;
       this.fresh = [];
       // 最後に計算したフレームは frame - 1
       for (const e of list) {
-        if (e.f >= sure && wait?.(e.name)) this.held.push(e);
+        if (e.f >= sure && wait?.(e.name, e.a, e.b)) this.held.push(e);
         else if (frame - 1 - e.f <= LATE) out?.(e.name, e.x, e.y, e.a, e.b);
       }
     }

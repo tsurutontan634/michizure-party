@@ -48,7 +48,12 @@ export class Touch {
   private lastY = 0;
   private tapAt = false;
   private picks: number[] = [];
-  private pickLeft = 0;
+  /** 番号を出したあと、休む手数 */
+  private rest = 0;
+  /** 盤面が進まないまま、番号が待っている秒 */
+  private wait = 0;
+  /** 触れた回数。放し忘れの保険が、触れ直した指まで消さないため */
+  private downs = 0;
 
   constructor(st: Stage) {
     this.st = st;
@@ -69,12 +74,16 @@ export class Touch {
     for (const ev of ['touchstart', 'touchmove'] as const) el.addEventListener(ev, (e) => e.cancelable && e.preventDefault(), { passive: false });
     for (const ev of ['gesturestart', 'contextmenu', 'selectstart', 'dragstart']) document.addEventListener(ev, (e) => !(e.target instanceof HTMLInputElement) && e.preventDefault(), { passive: false });
     // 保険: 画面に指が1本も無いと分かったら、必ず全部放す
-    for (const ev of ['touchend', 'touchcancel'] as const) el.addEventListener(ev, (e) => e.touches.length === 0 && setTimeout(() => this.drop(), 0));
+    for (const ev of ['touchend', 'touchcancel'] as const) el.addEventListener(ev, (e) => {
+        if (e.touches.length) return;
+        const n = this.downs;
+        setTimeout(() => n === this.downs && this.drop(), 0);
+      });
     addEventListener('blur', () => this.drop());
     addEventListener('pagehide', () => this.drop());
     document.addEventListener('visibilitychange', () => document.hidden && this.drop());
     addEventListener('keydown', (e) => {
-      if (e.repeat || e.target instanceof HTMLInputElement) return;
+      if (e.repeat || e.target instanceof HTMLInputElement || e.target instanceof HTMLButtonElement) return;
       const b = KEYS[e.code];
       if (!b) return;
       e.preventDefault();
@@ -86,13 +95,12 @@ export class Touch {
   }
 
   private find(x: number, y: number): Hit | null {
-    const q = this.st.toBoard(x, y);
-    for (let i = this.hits.length - 1; i >= 0; i--) {
-      const h = this.hits[i];
-      const [u, v] = h.onBoard ? [q.x, q.y] : [x, y];
-      if (u >= h.x && v >= h.y && u < h.x + h.w && v < h.y + h.h) return h;
-    }
+    for (let i = this.hits.length - 1; i >= 0; i--) if (this.over(this.hits[i], x, y)) return this.hits[i];
     return null;
+  }
+  private over(h: Hit, x: number, y: number): boolean {
+    const q = h.onBoard ? this.st.toBoard(x, y) : { x, y };
+    return q.x >= h.x && q.y >= h.y && q.x < h.x + h.w && q.y < h.y + h.h;
   }
   private bits(f: Finger): number {
     if (f.hit || !this.ctl) return 0;
@@ -115,6 +123,7 @@ export class Touch {
   private down(id: number, x: number, y: number): void {
     const f: Finger = { x, y, hit: this.find(x, y), board: this.onBoard(x, y), stick: null };
     this.fingers.set(id, f);
+    this.downs++;
     if (!f.hit) {
       this.tapped |= this.bits(f);
       if (this.live && f.board) (this.tapAt = true), this.place(f);
@@ -151,9 +160,9 @@ export class Touch {
   pick(n: number): void {
     this.picks.push(n);
   }
-  /** 指が乗っているボタンの絵(沈めて描くため) */
+  /** 指が乗っているボタンの絵(沈めて描くため)。描いている途中(hits を登録し直す前)に読まれるので、触れたときの場所で見る */
   get pressing(): string {
-    for (const f of this.fingers.values()) if (f.hit && this.find(f.x, f.y)?.key === f.hit.key) return f.hit.key;
+    for (const f of this.fingers.values()) if (f.hit && this.over(f.hit, f.x, f.y)) return f.hit.key;
     return '';
   }
   get stick(): Stick | null {
@@ -166,7 +175,7 @@ export class Touch {
     for (const f of this.fingers.values()) w |= this.bits(f);
     return w;
   }
-  /** 1手に1回だけ読む。返す整数を、そのまま通信に乗せる */
+  /** 1コマに1回だけ読む。返す整数を、そのまま通信に乗せる。乗せたら sent を呼ぶ */
   read(): number {
     let w = (this.ctl ? this.held : this.keys) | this.tapped;
     this.tapped = 0;
@@ -175,19 +184,27 @@ export class Touch {
     this.tapAt = false;
     if (this.live) for (const f of this.fingers.values()) if (f.board && !f.hit) on = true;
     w = (w & 63) | touchBits(this.lastX, this.lastY, on);
-    // 番号は、確実に届くように数フレーム続けて出す
-    if (this.pickLeft === 0 && this.picks.length) this.pickLeft = 6;
-    if (this.pickLeft > 0) {
-      this.pickLeft--;
-      if (this.pickLeft > 1) w = holdOn(w) | pickBits(this.picks[0]);
-      if (this.pickLeft === 0) this.picks.shift();
-    }
+    if (this.picks.length && !this.rest) w = holdOn(w) | pickBits(this.picks[0]);
     return w;
+  }
+  /**
+   * 読んだ入力で、盤面が k 手進んだ(0=次に持ち越し)。番号は、ちょうど1手にだけ乗せる。
+   * 何コマも出し続けると、1コマに2手進む端末(省電力の iPhone は1秒30コマ)で、1回押しただけなのに何度も押したことになる
+   */
+  sent(k: number, dt: number): void {
+    if (k <= 0) {
+      this.wait += dt;
+      if (this.wait > 1) this.picks = []; // 通信が止まっていた。戻ったあとに暴発させない
+      return;
+    }
+    this.wait = 0;
+    if (this.rest) this.rest = Math.max(0, this.rest - k);
+    else if (this.picks.length) this.picks.shift(), (this.rest = 2); // 続けて同じ番号を押した分が、1回に見えないように
   }
   clear(): void {
     this.drop();
     this.picks = [];
-    this.pickLeft = 0;
+    this.rest = this.wait = 0;
     this.tapped = 0;
     this.tapAt = false;
   }

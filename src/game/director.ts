@@ -115,8 +115,16 @@ function make(w: World, r: Req): Scene {
       w.cup = null;
       tidy(w);
       return lobby();
-    case 'list': return { t: 'list', k: 0 };
-    case 'how': return { t: 'how', id: r.id, k: 0, ready: [0, 0, 0, 0] };
+    case 'list':
+      tidy(w);
+      return { t: 'list', k: 0 };
+    case 'how':
+      if (r.cup) {
+        // 前の大会の点は、幕が閉じきるまで表彰に出ている。ここで新しくする
+        w.cup = { n: Math.min(w.len, Math.max(1, STALLS.length)), no: 0, done: [], pt: [0, 0, 0, 0], tie: [-1, -1, -1, -1], hist: [] };
+        tidy(w);
+      }
+      return { t: 'how', id: r.id, k: 0, ready: [0, 0, 0, 0] };
     case 'play': {
       const d = stallOf(r.id)!;
       const who = seated(w);
@@ -139,7 +147,9 @@ function lowest(w: World): number {
   const pt = w.cup!.pt;
   const men = seated(w).filter((i) => awake(w, i));
   const from = men.length ? men : seated(w);
-  return from.reduce((a, b) => (pt[b] < pt[a] ? b : a));
+  const lo = Math.min(...from.map((i) => pt[i]));
+  const tie = from.filter((i) => pt[i] === lo); // 同点なら、くじ
+  return tie[rndInt(w, tie.length)];
 }
 /** 屋台の札を n 枚配る。まだ遊んでいない物から、操作の種類が偏らないように */
 function deal(w: World, n: number): string[] {
@@ -157,11 +167,10 @@ function deal(w: World, n: number): string[] {
   return out;
 }
 function startCup(w: World): void {
-  w.cup = { n: Math.min(w.len, Math.max(1, STALLS.length)), no: 0, done: [], pt: [0, 0, 0, 0], tie: [-1, -1, -1, -1], hist: [] };
-  // 1軒目は、すぐに声が出る物から
-  const warm = STALLS.filter((d) => WARM.includes(d.id));
+  // 1軒目は、すぐに声が出る物から。いま遊んだばかりの屋台は続けない
+  const warm = STALLS.filter((d) => WARM.includes(d.id) && d.id !== w.last[0]);
   const from = warm.length ? warm : STALLS;
-  go(w, { t: 'how', id: from[rndInt(w, from.length)].id });
+  go(w, { t: 'how', id: from[rndInt(w, from.length)].id, cup: true });
 }
 /** 1軒目に向く屋台 */
 const WARM = ['oonawa', 'taiko', 'hanabi'];
@@ -183,14 +192,18 @@ function step(w: World, raw: readonly number[], fx: Fx, cues: readonly Cue[]): v
   }
   let pads = now.map((x, i) => makePad(x, w.p[i]));
   w.p = now;
-  if (w.at[0] >= 0 && pads[w.at[0]].pick === PICK.ABORT && s.t !== 'lobby') go(w, { t: 'lobby' });
+  if (w.at[0] >= 0 && pads[w.at[0]].pick === PICK.ABORT && s.t !== 'lobby') {
+    // 幕の途中で押しても、取り消さない。閉じる前なら行き先を替え、開くところなら、開いてからもう一度閉じる
+    if (w.wipe) w.wipe.to = { t: 'lobby' };
+    else go(w, { t: 'lobby' });
+  }
   if (w.wipe) {
     const k = ++w.wipe.k;
     if (k === WIPE_MID) {
       w.scene = make(w, w.wipe.to);
       w.n++;
     }
-    if (k >= WIPE_END) w.wipe = null;
+    if (k >= WIPE_END) w.wipe = w.wipe.to.t === 'lobby' && w.scene.t !== 'lobby' ? { k: 0, to: w.wipe.to } : null;
     if (k < WIPE_MID + 6) return;
     if (k < WIPE_MID + 10) pads = FROZEN;
   }
@@ -207,7 +220,7 @@ function step(w: World, raw: readonly number[], fx: Fx, cues: readonly Cue[]): v
       }
       break;
     case 'how': {
-      const n = answer(w, q.ready, pads, q.k > 30, fx);
+      const n = answer(w, q.ready, pads, true, fx);
       if (!w.wipe && (n || q.k > HOW_MAX)) go(w, { t: 'play', id: q.id });
       break;
     }
@@ -413,19 +426,17 @@ function stepLobby(w: World, s: LobbyScene, pads: Pad[], fx: Fx): void {
     }
   }
 }
-/** 札を押した: 自分の札なら、かぶり物を替える。空きか機械なら、その主役に替わる */
+/** 札を押した: 空きか機械なら、その主役に替わる(自分の札は、画面の側で名前とかぶり物の紙を開く) */
 function change(w: World, me: number, to: number, fx: Fx): void {
-  if (to === me) {
-    w.seats[me].look = { hat: (w.seats[me].look.hat + 1) % HATS_N, color: 0 };
-    fx('ui_move', 0, 0, me);
-    return;
-  }
-  if (w.seats[to].on === 1) return;
+  if (to === me || w.seats[to].on === 1) return;
   const a = w.seats[me];
   const plain = a.name === NAMES[me];
   w.seats[to] = { ...a, name: plain ? NAMES[to] : a.name };
   w.seats[me] = { on: 0, name: NAMES[me], look: { hat: 0, color: 0 }, away: 0, lv: 1 };
   w.at = w.at.map((i) => (i === me ? to : i));
+  // 押している指もついていく。残すと、次のフレームで「自分の札を押した」と数えて、かぶり物まで替わる
+  w.p[to] = w.p[me];
+  w.p[me] = 0;
   fill(w);
   fx('ui_ok', 0, 0, to);
 }

@@ -639,7 +639,7 @@ function knot(v: View, s: S, near: boolean): void {
   const hy = foot - 24 - 32 * smooth(u) + bow * 24;
   body(c, [[base + d * 32, foot - 28], [base + d * 52, foot - 8], [hx + d * 10, foot - 8], [hx + d * 2, hy + 14]], 14);
   head(v, hx, hy, 1.3, d * (bow * 0.5 - 0.08), { bow: true, sweat: true });
-  if (t > 18) bubble(c, clamp(hx, 110, BW - 130), foot - 92, at.length > 1 ? 'まとめて すみません' : SORRY[(s.lap + s.round * 2) % SORRY.length], { size: 22, max: 280, k: clamp((t - 18) / 8, 0, 1) });
+  if (t > 18) bubble(c, clamp(hx, 142, BW - 142), foot - 92, at.length > 1 ? 'まとめて すみません' : SORRY[(s.lap + s.round * 2) % SORRY.length], { size: 22, max: 280, k: clamp((t - 18) / 8, 0, 1) });
 }
 
 // ---- 音と言葉 ----
@@ -714,7 +714,7 @@ export function onFx(v: View, name: string, x: number, y: number, a: number, b: 
       break;
     case 'oonawa_trick':
       snd(v, 'gu', x, { who: a });
-      pop(v, `だました! +${b}`, x < MID ? 104 : BW - 104, y - 34, { size: 28, life: 1.3, color: PAL.goldL, edge: seatCol(a).deep });
+      pop(v, `だました! +${b}`, x < MID ? 104 : BW - 104, y - 112, { size: 28, life: 1.3, color: PAL.goldL, edge: seatCol(a).deep });
       break;
     case 'oonawa_swap':
       snd(v, 'spring', x, { who: a });

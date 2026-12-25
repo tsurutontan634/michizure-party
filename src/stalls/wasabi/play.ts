@@ -358,7 +358,7 @@ export function bot(s: S, i: number, m: any, r: () => number, lv: number): numbe
   if (s.ph === VOTE) {
     if (m.pick === -2) {
       m.pick = think(s, i, r, lv);
-      m.at = 60 + Math.floor(r() * 170);
+      m.at = Math.max(60 + Math.floor(r() * 170), s.t + 15); // 途中から代わったときも、押しそびれない
     }
     if (m.pick < 0 || s.t < m.at || s.t > m.at + 7) return 0;
     const [x, y, w, h] = cell(s, m.pick);

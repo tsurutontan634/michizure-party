@@ -95,17 +95,17 @@ function nextLap(s: S, fx: Fx): void {
   s.q[1] = 0;
   s.qb[1] = -1;
   // 終わりの6秒は、蛇がしびれを切らして、もう一段速くなる
-  s.T = Math.max(s.rk > s.lim - 360 ? T2 : T1, s.T * 0.953);
+  s.T = Math.max(s.rk > s.lim - 360 ? T2 : T1, s.T * (s.who.length === 2 ? 0.93 : 0.945));
   for (const i of s.side) if (i >= 0 && s.cd[i] > 0 && --s.cd[i] === 0) fx('oonawa_ready', s.b[i].x, s.b[i].y - 80, i);
   fx('oonawa_pass', MID, FLOOR, s.tk, s.T);
   if (s.kind) fx('oonawa_go', MID, 240, s.kind, s.by);
   // 人の回し手がいない間は、河童が時々いたずらをする
   if (s.side[0] < 0 && s.side[1] < 0) {
     if (s.kcd > 0) s.kcd--;
-    else if (!s.q[0] && rnd(s) < 0.62) {
+    else if (!s.q[0] && rnd(s) < (s.rlap > 9 ? 0.85 : 0.62)) {
       s.q[0] = rnd(s) < 0.55 ? TAME : HAYA;
       s.qb[0] = rnd(s) < 0.5 ? 4 : 5;
-      s.kcd = 2;
+      s.kcd = s.rlap > 9 ? 1 : 2; // だれも引っかからないまま長引いたら、いたずらを増やす
     }
   }
 }
@@ -272,9 +272,12 @@ function step(s: S, pads: Pads, fx: Fx): void {
     // 跳ぶ高さは、押す長さで変わらない(軽く触れても、ちゃんと跳ぶ)。着地の後は少しだけ跳べない
     const p = pads[i];
     if (s.lag[i] > 0) s.lag[i]--;
-    b.buf = p.pressed & BTN.A ? 9 : b.buf;
-    const hop = drive(b, { ...p, pressed: s.lag[i] > 0 || b.buf <= 0 ? 0 : BTN.A, held: p.held | BTN.A }, FEEL_NAWA);
-    if (s.lag[i] > 0 && p.pressed & BTN.A) b.buf = 9;
+    // 着地の直後に押した分は、預かっておいて、跳べるようになった所で跳ぶ
+    const wait = s.lag[i] > 0;
+    const buf = p.pressed & BTN.A ? 9 : b.buf;
+    b.buf = wait ? 0 : buf;
+    const hop = drive(b, { ...p, pressed: !wait && buf > 0 ? BTN.A : 0, held: p.held | BTN.A }, FEEL_NAWA);
+    if (wait) b.buf = Math.max(0, buf - 1);
     if (hop) fx('oonawa_hop', b.x, b.y, i);
     if (move(b, FLOOR, [], MID - REACH, MID + REACH)) {
       s.lag[i] = LAG;
@@ -359,6 +362,9 @@ function awards(s: S): Award[] {
 
 registerStall<S>({
   id: 'oonawa', name: '大なわ', how: '縄を跳ぶ。引っかかったら、回してだます', ctl: 'move', music: 'mini_fast',
-  demo: { seed: 168, from: 340, len: 350 },
+  demo: { seed: 283, from: 270, len: 420 },
+  // 回し手になると、ジャンプのボタンは、かけ声になる。仕掛けが使えるときは ◀▶ を光らせる
+  btnOf: (s, me) => (s.st[me] === 2 && s.side.includes(me) ? { A: 'かけ声' } : {}),
+  hot: (s, me) => (s.mode === SPIN && s.st[me] === 2 && s.side.includes(me) && s.cd[me] === 0 ? BTN.LEFT | BTN.RIGHT : 0),
   init, step, result, bot, draw, onFx, awards, icon,
 });

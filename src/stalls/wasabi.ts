@@ -26,6 +26,7 @@ function awards(s: S): Award[] {
 }
 registerStall<S>({
   id: 'wasabi', name: 'しらんぷり', how: 'わさび入りは だれ? 顔に出すな!', ctl: 'touch', music: 'ch3',
-  demo: { seed: 7, from: 770, len: 330 },
+  // たこ焼きを指でおさえる所から、投票、種明かしまで
+  demo: { seed: 7, from: 380, len: 690 },
   init, step, result, bot, draw, onFx, awards, icon,
 });

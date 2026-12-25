@@ -19,6 +19,8 @@ const FLEE = [3.6, 4.4, 2.6];
 export const SIZE = [50, 56, 74];
 /** ポイが水に入りきるまで、同時とみなす幅、新しいポイが来るまで */
 export const DIP = 11;
+/** ポイを入れたしぶきに、魚が驚く広さ */
+export const SPLASH = 58;
 export const TWIN = 10;
 export const NEW = 150;
 /** 大ごい: 現れる時刻、合わせる幅、決まるまで、重ねる輪の半径、点、乗って回る長さ、びんたの長さ */
@@ -216,7 +218,7 @@ function lift(s: S, i: number, fx: Fx, auto: boolean): void {
     }
   if (p.n > p.best) p.best = p.n;
   fx('kingyo_lift', p.x, p.y, i, p.n);
-  if (!p.n && !torn) p.paper -= 6;
+  if (!p.n && !torn) p.paper -= 10;
   if (torn || p.paper <= 0) rip(s, i, fx, torn ? 1 : 0);
 }
 
@@ -242,7 +244,18 @@ function stepPoi(s: S, i: number, pads: Pads, fx: Fx, live: boolean): void {
       p.q = 0;
       p.x = tx;
       p.y = ty;
-      fx('kingyo_dip', p.x, p.y, i);
+      // 真上からいきなり入れると、しぶきに驚いて、ぱっと散る(少し離して入れて、そっと寄せるのがこつ)
+      let fled = 0;
+      for (const f of s.f) {
+        const d = len(f.x - p.x, f.y - p.y);
+        if (f.w > 0 || f.gk >= 0 || d >= SPLASH) continue;
+        if (d < RP) fled++;
+        const z = 4 / (d + 1);
+        f.vx += (f.x - p.x) * z;
+        f.vy += (f.y - p.y) * z;
+        scare(f, 34);
+      }
+      fx('kingyo_dip', p.x, p.y, i, fled);
     }
   } else if (p.st === 1) {
     if (pad.touch || p.q === 0) {
@@ -256,7 +269,7 @@ function stepPoi(s: S, i: number, pads: Pads, fx: Fx, live: boolean): void {
       p.spd += (d * z - p.spd) * 0.3;
     } else p.spd *= 0.8;
     // 大ごいの輪で相手を待つ間は、ほとんど弱らない
-    p.paper -= (s.koi.on >> i) & 1 ? 0.03 : 0.1 + Math.max(0, p.spd - 3.2) * 0.055;
+    p.paper -= (s.koi.on >> i) & 1 ? 0.03 : 0.07 + Math.max(0, p.spd - 3.2) * 0.03;
     if (!pad.touch) p.q = 1;
     if (p.paper <= 0) rip(s, i, fx, 0);
     else if (!live) lift(s, i, fx, true);

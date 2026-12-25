@@ -21,6 +21,7 @@ const ids = [...readFileSync(new URL('../src/stalls/all.ts', import.meta.url), '
 const scenes = [
   ['title', `await out()`],
   ['lobby', `await lobby()`],
+  ['renew', `await lobby(); mz.renew()`], // 描き方を替えて、紙を取りかえた直後
   ['qr', `await lobby(); mz.room.key = 'abcdefghijkl'; mz.solo = false; mz.bigQr = true`],
   ['list', `await lobby(); pick(1); run(60)`],
   ...ids.flatMap((id) => [
@@ -72,9 +73,18 @@ const open = async () => {
       });
       return (n * 100) / all;
     };
+    /** 絵に使われている色の数(ざっくり)。画面が一色につぶれていないかを見る */
+    window.hues = () => {
+      const c = mz.st.board;
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const s = new Set();
+      for (let i = 0; i < d.length; i += 4 * 7) s.add((d[i] >> 4) * 256 + (d[i + 1] >> 4) * 16 + (d[i + 2] >> 4));
+      return s.size;
+    };
     const step = (w) => {
       window.mzNow = (window.mzNow ?? performance.now()) + 1000 / 60;
       mz.room.tick(w);
+      mz.touch.sent(1, 1 / 60); // 番号は、ちょうど1手にだけ乗せる(client.ts の frame と同じ)
     };
     window.run = (n) => {
       for (let i = 0; i < n; i++) step(mz.touch.read());
@@ -130,6 +140,7 @@ await Promise.all([0, 1].map(async (w) => {
       };
       const a = again();
       const noise = diff(a, again());
+      const first = [hues(), mz.st.board.width];
       const n = lose();
       mz.underOf = '';
       mz.paint();
@@ -144,13 +155,14 @@ await Promise.all([0, 1].map(async (w) => {
       const slips = mz.errs - before;
       CanvasRenderingContext2D.prototype.createPattern = make;
       lose();
-      return { n, noise, lost, back, slips, end: diff(a, again()) };
+      const end = diff(a, again());
+      return { n, noise, lost, back, slips, end, flat: Math.min(first[0], hues()) < 25 || Math.min(first[1], mz.st.board.width) < 300 };
     }, js).catch((e) => ({ why: String(e).slice(0, 300) }));
-    const ok = !r.why && r.back <= r.noise + 1 && r.end <= r.noise + 1 && r.slips === 0;
+    const ok = !r.why && r.back <= r.noise + 1 && r.end <= r.noise + 1 && r.slips === 0 && !r.flat;
     if (!ok) bad++;
     if (dir) await p.screenshot({ path: `${dir}/lost-${name}.png` });
     if (!r.why) least = Math.min(least, r.lost);
-    if (!ok || only.length) console.log(ok ? '✓' : '✗', name, r.why ?? `消した ${r.n}枚  直後の違い ${r.lost.toFixed(1)}%  描き直した後 ${r.back.toFixed(2)}% / ${r.end.toFixed(2)}%(もとの揺れ ${r.noise.toFixed(2)}%) つまずき ${r.slips}`);
+    if (!ok || only.length) console.log(ok ? '✓' : '✗', name, r.why ?? `消した ${r.n}枚  直後の違い ${r.lost.toFixed(1)}%  描き直した後 ${r.back.toFixed(2)}% / ${r.end.toFixed(2)}%(もとの揺れ ${r.noise.toFixed(2)}%) つまずき ${r.slips}${r.flat ? ' 画面が一色につぶれている' : ''}`);
   }
 }));
 await b.close();

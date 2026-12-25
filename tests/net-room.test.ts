@@ -375,6 +375,7 @@ test('親の画面が消えると「親が戻るのを待っています」。�
   await pass(1000);
   assert.deepEqual([a.party.state, a.party.reason], ['failed', 'closed']);
   assert.ok(a.party.ready, '最後の盤面は残る');
+  assert.equal(a.memory.room, undefined, '閉じた部屋を覚えていない(題名に「戻る」を出さない)');
 });
 
 test('子が出ると席が空き、ほかの人が入れる。外された人は戻れない', async () => {

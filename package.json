@@ -1,0 +1,21 @@
+{
+  "name": "michizure-party",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "集まった2〜4人が、1人1台のスマホで遊ぶ縁日のパーティーゲーム",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "dev": "node tools/build.mjs --serve",
+    "check": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "stall": "node tools/stall.ts --all"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "aedes": "^2.2.0",
+    "esbuild": "^0.25.0",
+    "peer": "^1.0.2",
+    "typescript": "^5.8.0"
+  }
+}

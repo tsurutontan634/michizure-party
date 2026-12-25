@@ -1,0 +1,536 @@
+// 画面側の中心。通信(Party)が進める盤面を受け取り、描いて、鳴らして、指を渡す。盤面は書き換えない。
+import { bake, bakedAlive, forgetBaked, lostNo, pattern } from '../art/ink.ts';
+import { createParts } from '../art/parts.ts';
+import { callout, loadFonts, logo, panel, stamp, text, wipe } from '../art/ui.ts';
+import { audio } from '../audio/index.ts';
+import { clamp, lerp, smooth } from '../core/dmath.ts';
+import { BH, BTN, BW } from '../core/types.ts';
+import type { Seat, View } from '../core/types.ts';
+import { CHOOSE_MAX, COUNT, TIE_MAX, WIPE_END, WIPE_MID, director, newWorld, readyAt } from '../game/director.ts';
+import { PICK, awake, seated } from '../game/world.ts';
+import type { World } from '../game/world.ts';
+import { LocalParty, Party, savedRoom } from '../net/party.ts';
+import { STALLS, stallOf } from '../stalls/index.ts';
+import { PAL, banner, clearPops, fade, fair, hero, pop, seatCol, snd } from '../stalls/kit.ts';
+import { drawControls } from './controls.ts';
+import { Demo } from './demo.ts';
+import { prefs, savePrefs } from './prefs.ts';
+import { drawQr, qr } from './qr.ts';
+import * as scenes from './scenes.ts';
+import type { App } from './scenes.ts';
+import { askMe, closeSheet, sheet, sheetOpen, tell, toggle, button as htmlButton } from './sheet.ts';
+import { Stage } from './stage.ts';
+import { hideTitle, showTitle } from './title.ts';
+import { Touch } from './touch.ts';
+import { Ui } from './ui.ts';
+
+declare const __DEV__: boolean;
+export const BUILD = '__MZ_BUILD__';
+type Room = Party<World> | LocalParty<World>;
+
+export class Client {
+  readonly st = new Stage();
+  readonly touch = new Touch(this.st);
+  readonly ui = new Ui(this.touch);
+  readonly under = new Ui(this.touch);
+  room: Room | null = null;
+  solo = false;
+  readonly v: View;
+  private readonly c: CanvasRenderingContext2D;
+  private readonly u: CanvasRenderingContext2D;
+  private last = 0;
+  private shakeAt = 0;
+  private sceneNo = -1;
+  private demo: Demo | null = null;
+  /** 幕の進み。0=開いている */
+  private curtain = 0;
+  /** この端末だけに重ねる大きなQR */
+  private bigQr = false;
+  private qrOf = '';
+  private qrM: boolean[][] = [];
+  private lock: { release(): Promise<void> } | null = null;
+  private slow = 0;
+  private hiddenAt = 0;
+  private said = '';
+  /** 試験用: 自動で進めない */
+  manual = false;
+
+  constructor() {
+    this.c = this.st.board.getContext('2d', { alpha: false })!;
+    this.u = this.st.under.getContext('2d', { alpha: false })!;
+    this.v = {
+      c: this.c, w: BW, h: BH, px: 1, me: -1, loud: true, time: 0, dt: 1 / 60, a: 1, parts: createParts(), names: ['タビ', 'ミチ', 'ヅレ', 'ナサケ'],
+      looks: [0, 1, 2, 3].map(() => ({ hat: 0, color: 0 })), shake: (n) => (this.shakeAt = Math.max(this.shakeAt, n)),
+    };
+    this.touch.onAny = () => void this.awake();
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.hiddenAt = Date.now();
+      else {
+        if (Date.now() - this.hiddenAt > 10000 || !bakedAlive(true)) forgetBaked(); // 裏へ回っている間に、作り置きの絵が空になる機種がある
+        void this.awake();
+      }
+    });
+    addEventListener('click', () => void this.awake(), { capture: true });
+    void loadFonts();
+    const frame = (t: number): void => {
+      requestAnimationFrame(frame);
+      if (!this.manual) this.frame(t);
+    };
+    requestAnimationFrame(frame);
+  }
+  /** 画面が勝手に消えないようにする。裏へ回ると外れるので、操作のたびに頼み直す */
+  private async awake(): Promise<void> {
+    if (this.lock || !this.room || document.visibilityState !== 'visible') return;
+    try {
+      const l = await (navigator as any).wakeLock?.request('screen');
+      if (!l) return;
+      this.lock = l;
+      l.addEventListener('release', () => (this.lock = null));
+    } catch {
+      this.lock = null; // 断られることがある(電池が少ないなど)。次の操作でまた頼む
+    }
+  }
+
+  // ───────── 部屋 ─────────
+  private get me(): { name: string; look: { hat: number; color: number } } {
+    return { name: prefs.name, look: { hat: prefs.hat, color: 0 } };
+  }
+  private seed(): number {
+    if (__DEV__ && (window as any).mzSeed) return (window as any).mzSeed;
+    return crypto.getRandomValues(new Uint32Array(1))[0] >>> 1;
+  }
+  /** 部屋をつくる。code を渡すと、前の部屋を開き直す */
+  host(code?: string): void {
+    this.enter(new Party<World>({ sim: director, host: true, code, build: BUILD, me: this.me, init: () => newWorld(this.seed(), prefs.name, this.me.look), fx: this.fx, wait: this.wait }));
+    this.bigQr = !code;
+  }
+  join(code: string): void {
+    this.enter(new Party<World>({ sim: director, host: false, code, build: BUILD, me: this.me, init: () => newWorld(1), fx: this.fx, wait: this.wait }));
+  }
+  /** 1人でためす(通信なし) */
+  practice(): void {
+    const now = __DEV__ ? { now: () => (window as any).mzNow ?? performance.now() } : {}; // 試験では、時計を早送りできる
+    this.enter(new LocalParty<World>({ sim: director, init: () => newWorld(this.seed(), prefs.name, this.me.look), me: this.me, fx: this.fx, ...now }), true);
+  }
+  private enter(p: Room, solo = false): void {
+    this.leave(true);
+    hideTitle();
+    this.solo = solo;
+    this.room = p;
+    this.v.loud = p.host;
+    this.said = '';
+    p.start();
+    void this.awake();
+  }
+  /** 部屋を出て、題名へ */
+  leave(silent = false): void {
+    this.room?.leave();
+    this.room = null;
+    this.bigQr = false;
+    this.sceneNo = -1;
+    this.demo = null;
+    this.touch.clear();
+    this.v.parts.clear();
+    clearPops();
+    closeSheet();
+    this.st.center(false);
+    if (!silent) this.title();
+    if (!silent) this.syncUrl();
+  }
+  title(code: string | null = null): void {
+    this.v.loud = true;
+    audio.music('title');
+    showTitle(this, code, savedRoom());
+  }
+  /** 住所の欄にも、いまの部屋を出しておく。読み込み直しても、別のブラウザで開き直しても、同じ部屋へ入れる */
+  private shown = '';
+  private syncUrl(): void {
+    const k = this.room && !this.solo ? this.room.key || this.room.digits : '';
+    if (k === this.shown) return;
+    this.shown = k;
+    const q = new URLSearchParams(location.search);
+    q.delete('r');
+    if (k) q.set('r', k);
+    try {
+      history.replaceState(null, '', location.pathname + (q.size ? '?' + q : ''));
+    } catch {
+      // ファイルとして開いたときなど
+    }
+  }
+  get url(): string {
+    const k = this.room?.key || this.room?.digits || '';
+    // LINE の中のブラウザで開いたとき、外のブラウザへ移してもらう印を付けておく
+    return `${location.origin}${location.pathname}?r=${k}&openExternalBrowser=1`;
+  }
+
+  // ───────── 出来事 ─────────
+  /** 先読みの間違いで鳴らすと困るもの(勝ち負けの発表など)は、確かになってから */
+  private wait = (n: string): boolean => n === 'sys_stop' || n === 'sys_final';
+  private fx = (n: string, x = 0, y = 0, a = 0, b = 0): void => {
+    const w = this.room?.world;
+    if (!w) return;
+    const v = this.v;
+    this.sync(w);
+    if (n.startsWith('sys_') || n.startsWith('ui_') || n.startsWith('yard_')) return this.sys(w, n, x, y, a, b);
+    const s = w.scene;
+    if (s.t === 'play') stallOf(s.id)?.onFx?.(v, n, x, y, a, b);
+  };
+  private sys(w: World, n: string, x: number, y: number, a: number, b: number): void {
+    const v = this.v;
+    const mine = { who: a };
+    switch (n) {
+      case 'sys_join': case 'sys_back': return snd(v, 'ui_join');
+      case 'sys_leave': case 'sys_away': return snd(v, 'ui_leave');
+      case 'sys_start': return snd(v, 'drum_roll');
+      case 'sys_count': return snd(v, 'count');
+      case 'sys_go': return snd(v, 'count_go');
+      case 'sys_stop': return snd(v, 'whistle');
+      case 'sys_rank': return snd(v, 'drum_roll');
+      case 'sys_card': return snd(v, 'ui_ok');
+      case 'sys_tie': return snd(v, 'drum_roll');
+      case 'sys_final':
+        snd(v, 'fanfare');
+        for (let i = 0; i < 5; i++) v.parts.emit('confetti', 90 + i * 90, 120);
+        return;
+      case 'yard_hop': return snd(v, a === 0 || a === 1 ? 'jump0' : 'jump1', x, { ...mine, rate: [1.12, 1, 0.94, 1.05][a] });
+      case 'yard_land': return v.parts.emit('land', x, y, 0.5);
+      case 'yard_step':
+        snd(v, 'headstep', x, mine);
+        v.parts.emit('dust', x, y);
+        if (b === v.me) pop(v, 'むぎゅ', x, y - 20, { size: 22 });
+        return;
+      case 'yard_kick': return snd(v, 'spring', x, { ...mine, vol: 0.6 });
+      case 'yard_ball': return snd(v, 'land', x, { vol: 0.5 });
+      default:
+        // ui_ok など。押した人の端末でだけ鳴らす
+        if (n.startsWith('ui_')) snd(v, n, BW / 2, a === v.me ? mine : { vol: 0.5 });
+    }
+    void w;
+  }
+  /** 描くための道具(名前・見た目・自分の席)を、盤面に合わせる */
+  private sync(w: World): void {
+    const v = this.v;
+    const net = this.room?.seat ?? -1;
+    v.me = (net < 0 ? -1 : (w.at[net] ?? -1)) as View['me'];
+    v.names = w.seats.map((s) => s.name);
+    v.looks = w.seats.map((s) => s.look);
+  }
+
+  // ───────── 1コマ ─────────
+  frame(now: number): void {
+    const dt = clamp((now - this.last) / 1000, 0, 0.1);
+    this.last = now;
+    const t0 = performance.now();
+    this.v.time += dt;
+    this.v.dt = dt;
+    this.shakeAt = Math.max(0, this.shakeAt - dt * 34);
+    const p = this.room;
+    if (p) {
+      const s = p.ready ? p.world.scene : null;
+      const d = s?.t === 'play' ? stallOf(s.id) : undefined;
+      const over = this.bigQr || sheetOpen();
+      const inGame = s?.t === 'play' && s.who.includes(this.v.me);
+      this.touch.ctl = over ? null : s?.t === 'lobby' ? 'move' : inGame ? d!.ctl : null;
+      this.touch.live = !over && !!inGame && d!.ctl === 'touch';
+      p.tick(this.touch.read());
+    }
+    this.v.parts.update(dt);
+    this.draw();
+    // 描くのが遅い端末では、細かさを下げる
+    const ms = performance.now() - t0;
+    this.slow = clamp(this.slow + (ms > 14 ? 1 : -0.25), 0, 200);
+    if (this.slow > 90 && this.st.coarser()) this.slow = 0;
+  }
+
+  draw(): void {
+    const { st, c, v, touch } = this;
+    this.ui.begin(v.time);
+    this.under.begin(v.time);
+    touch.hits = [];
+    const k = st.k * st.dpr;
+    v.c = c;
+    v.px = k;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 1;
+    const q = this.shakeAt > 0.2 ? this.shakeAt * k : 0;
+    c.setTransform(k, 0, 0, k, q * Math.sin(v.time * 91), q * 0.7 * Math.cos(v.time * 77));
+    c.lineCap = 'butt';
+    this.curtain = 0;
+    const p = this.room;
+    if (!p) this.drawTitle();
+    else if (!p.ready) this.drawWaiting(p);
+    else {
+      this.sync(p.world);
+      this.drawWorld(p);
+    }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    this.drawUnder();
+    this.watch();
+  }
+
+  private app(p: Room): App {
+    return {
+      ui: this.ui, v: this.v, w: p.world, prev: p.prev, me: this.v.me, host: p.host, solo: this.solo, digits: p.digits, demo: this.demo,
+      pick: (n) => {
+        audio.sfx('ui_ok', { vol: 0.6 });
+        this.touch.pick(n);
+      },
+      open: (what) => this.open(what),
+    };
+  }
+  private drawWorld(p: Room): void {
+    const { v } = this;
+    const w = p.world;
+    const s = w.scene;
+    v.a = p.alpha;
+    if (w.n !== this.sceneNo) this.newScene(w);
+    const ps = p.prev.scene;
+    const same = p.prev.n === w.n && ps.t === s.t;
+    const a = this.app(p);
+    switch (s.t) {
+      case 'lobby': scenes.lobby(a, s, same ? (ps as typeof s) : s); break;
+      case 'list': scenes.list(a, s); break;
+      case 'how':
+        this.demo?.tick(v.dt);
+        scenes.how(a, s);
+        break;
+      case 'result': scenes.result(a, s); break;
+      case 'choose': scenes.choose(a, s, s.got < 0 ? CHOOSE_MAX : 1); break;
+      case 'tie': scenes.tie(a, s, TIE_MAX); break;
+      case 'final': scenes.final(a, s); break;
+      default: {
+        const d = stallOf(s.id)!;
+        d.draw(v, s.m, same ? (ps as typeof s).m : s.m);
+        if (s.ph === 'count') this.countIn(s.k + v.a);
+        else if (s.ph === 'play' && s.k < 40) this.go(s.k + v.a);
+        else if (s.ph === 'end') banner(v, 'そこまで!', s.k, 60, { y: 250 });
+      }
+    }
+    // 幕は画面全体を覆う。盤面と、その外の2枚の紙に、同じ絵を続けて描く
+    if (w.wipe) {
+      const k = clamp(w.wipe.k + v.a - 1, 0, WIPE_END);
+      this.curtain = k < WIPE_MID ? k / WIPE_MID : 1 + clamp((k - WIPE_MID - 4) / (WIPE_END - WIPE_MID - 4), 0, 1);
+      const { st, c } = this;
+      c.save();
+      c.scale(1 / st.k, 1 / st.k);
+      c.translate(-st.b.x, -st.b.y);
+      wipe(c, this.curtain, { w: st.w, h: st.h });
+      c.restore();
+    }
+    if (this.bigQr) this.drawQrPanel(p);
+    if (p.state === 'lost') this.notice(p.message || '通信が途切れました。つなぎ直しています');
+  }
+  private countIn(k: number): void {
+    const n = 3 - Math.floor(k / COUNT);
+    const c = this.c;
+    c.save();
+    c.translate(BW / 2, 250);
+    c.scale(3, 3);
+    callout(c, n, (k % COUNT) / COUNT, 0, 0);
+    c.restore();
+  }
+  private go(k: number): void {
+    const c = this.c;
+    const z = 0.7 + 0.3 * smooth(clamp(k / 8, 0, 1));
+    c.save();
+    c.translate(BW / 2, 250);
+    c.scale(z, z);
+    text(c, 'はじめ!', 0, 0, { size: 64, font: 'head', align: 'center', base: 'middle', color: PAL.goldL, stroke: PAL.ink, strokeW: 9, alpha: clamp((40 - k) / 14, 0, 1) });
+    c.restore();
+  }
+  /** 場面が替わった */
+  private newScene(w: World): void {
+    this.sceneNo = w.n;
+    this.v.parts.clear();
+    clearPops();
+    const s = w.scene;
+    this.demo = s.t === 'how' ? new Demo(s.id, this.v.me, seated(w), this.v.names, this.v.looks) : null;
+    if (s.t !== 'lobby') this.bigQr = false;
+    this.st.center(s.t === 'list' || s.t === 'choose' || s.t === 'tie' || s.t === 'final');
+    audio.music(this.v.loud ? musicOf(w) : null);
+  }
+
+  // ───────── 盤面の外 ─────────
+  private drawUnder(): void {
+    const { u, st } = this;
+    const k = st.under.width / st.w;
+    u.setTransform(k, 0, 0, k, 0, 0);
+    u.globalAlpha = 1;
+    this.mat(k);
+    const b = st.b;
+    // 盤面のふち
+    u.fillStyle = PAL.woodX;
+    if (st.wide) u.fillRect(b.x - 5, 0, b.w + 10, st.h);
+    else {
+      u.fillRect(0, b.y + b.h, st.w, 5);
+      if (b.y > 8) u.fillRect(0, b.y - 5, st.w, 5);
+    }
+    const p = this.room;
+    if (p?.ready) this.drawPads(p);
+    if (this.curtain) {
+      wipe(u, this.curtain, { w: st.w, h: st.h });
+      this.touch.hits = [];
+    }
+  }
+  /** 盤面の外の地。藍に麻の葉 */
+  private matOf = '';
+  private matCv: HTMLCanvasElement | null = null;
+  private mat(k: number): void {
+    const { u, st } = this;
+    const key = `${st.no} ${lostNo}`;
+    if (key !== this.matOf || !this.matCv) {
+      this.matOf = key;
+      if (this.matCv) this.matCv.width = this.matCv.height = 0;
+      this.matCv = bake(st.w, st.h, k, (c) => {
+        c.fillStyle = '#1d1a36';
+        c.fillRect(0, 0, st.w, st.h);
+        c.fillStyle = pattern(c, 'asanoha', fade(PAL.paperL, 0.045), 1.4);
+        c.fillRect(0, 0, st.w, st.h);
+      });
+    }
+    u.drawImage(this.matCv, 0, 0, st.w, st.h);
+  }
+  private drawPads(p: Room): void {
+    const { u, st, v } = this;
+    const w = p.world;
+    const s = w.scene;
+    const look = { seat: v.me, t: v.time };
+    if (s.t === 'lobby') drawControls(u, st.areas, { ctl: 'move', how: '' }, { ...look, word: this.touch.held, stick: this.touch.stick });
+    else if (s.t === 'play' && s.who.includes(v.me)) drawControls(u, st.areas, stallOf(s.id)!, { ...look, word: this.touch.held, stick: this.touch.stick });
+    else if (s.t === 'how' && this.demo) drawControls(u, st.areas, { ...this.demo.d, how: '' }, { ...look, word: this.demo.word });
+    else if (s.t === 'result') {
+      const did = v.me >= 0 && !!s.ready[v.me];
+      if (s.k > readyAt(s)) {
+        const a = st.areas[st.wide ? 1 : 0];
+        const bw = Math.min(280, a.w - 24);
+        this.under.button(u, 'next', did ? 'みんなを待つ' : 'つぎへ', a.x + (a.w - bw) / 2, a.y + a.h / 2 - 34, bw, 62, did || v.me < 0 ? null : () => this.app(p).pick(PICK.START), { screen: true, color: PAL.michi, dark: PAL.michiD, size: did ? 19 : 25, hot: !did, done: did });
+      }
+    }
+    // 設定(小さく。遊んでいる間も押せる)
+    if (s.t !== 'lobby') {
+      const a = st.areas[0];
+      this.under.button(u, 'menu', '≡', a.x + 8, a.y + (st.wide ? 8 : 12), 38, 30, () => this.open('menu'), { screen: true, size: 19 });
+    }
+    // 道連れ札は、本人にだけ見せておく
+    const tie = w.cup && s.t === 'play' && v.me >= 0 ? w.cup.tie[v.me] : -1;
+    if (tie >= 0 && w.cup!.no === w.cup!.n - 1) {
+      const a = st.areas[0];
+      text(u, `道連れ: ${v.names[tie]}`, a.x + a.w / 2, a.y + (st.wide ? 22 : 20), { size: 14, align: 'center', base: 'middle', color: seatCol(tie).light, weight: 800, max: a.w - 110 });
+    }
+  }
+  /** 題名の絵。屋台の前に4人 */
+  private drawTitle(): void {
+    const { v, c, st } = this;
+    v.a = 1;
+    fair(v, 0.12);
+    logo(c, BW / 2 - 8, 128, 410, { t: v.time });
+    stamp(c, '縁日', 452, 206, 66, { k: 1, angle: 0.12 });
+    text(c, 'スマホを持ち寄る、2〜4人の対戦', BW / 2, 278, { size: 25, align: 'center', base: 'middle', color: PAL.goldL, stroke: PAL.ink, strokeW: 5, weight: 800, max: 510 });
+    const y = st.wide ? 480 : 440;
+    for (let i = 0; i < 4; i++) {
+      const hop = Math.max(0, Math.sin(v.time * 3.4 - i * 0.75)) * 26;
+      hero(v, i, 96 + i * 116, y - hop, { act: hop > 3 ? 'cheer' : 'idle', mood: 'happy', scale: 2.3, t: v.time + i * 0.4, face: i < 2 ? 1 : -1 });
+    }
+  }
+  /** つながるのを待つ間 */
+  private drawWaiting(p: Room): void {
+    const { v, c } = this;
+    scenes.ground(v);
+    const i = Math.floor(v.time * 1.5) % 4;
+    hero(v, i, 270, 300, { act: 'run', vx: 3.4, face: 1, scale: 3 });
+    const dots = '・'.repeat(1 + (Math.floor(v.time * 2.5) % 3));
+    text(c, p.host ? '部屋をつくっています' : p.state === 'connecting' ? 'つないでいます' : `部屋${p.digits ? ' ' + p.digits : ''}をさがしています`, 270, 370, { size: 28, font: 'head', align: 'center', base: 'middle', color: PAL.paperL, max: 500 });
+    text(c, dots, 270, 404, { size: 24, align: 'center', base: 'middle', color: PAL.goldL });
+    if (p.message) {
+      panel(c, 24, 436, 492, 60, { kind: 'dark', r: 14 });
+      text(c, p.message, 270, 466, { size: 19, align: 'center', base: 'middle', color: PAL.paperL, weight: 800, max: 466 });
+    }
+    this.ui.button(c, 'quit', 'やめる', 190, 520, 160, 50, () => this.leave(), { size: 22 });
+  }
+  private notice(s: string): void {
+    const c = this.c;
+    c.fillStyle = fade(PAL.ink, 0.6);
+    c.fillRect(0, 240, BW, 96);
+    text(c, s, 270, 276, { size: 22, align: 'center', base: 'middle', color: PAL.paperL, weight: 800, max: 510 });
+    text(c, 'そのまま待つと、続きから戻れます', 270, 310, { size: 18, align: 'center', base: 'middle', color: PAL.goldL, max: 510 });
+  }
+  private drawQrPanel(p: Room): void {
+    const { c, v } = this;
+    this.touch.hits = [];
+    c.fillStyle = fade(PAL.nightX, 0.86);
+    c.fillRect(0, 0, BW, BH);
+    panel(c, 50, 16, 440, 568, { kind: 'paper', r: 22 });
+    text(c, 'カメラで読むと、すぐ入れる', 270, 48, { size: 27, font: 'head', align: 'center', base: 'middle', color: PAL.ink, max: 410 });
+    const url = this.url;
+    if ((p as Party<World>).key) {
+      if (url !== this.qrOf) (this.qrOf = url), (this.qrM = qr(url));
+      drawQr(c, this.qrM, 95, 76, 350);
+    }
+    text(c, '番号で入るなら', 104, 456, { size: 19, base: 'middle', color: PAL.inkL, weight: 800 });
+    text(c, p.digits.split('').join(' ') || '…', 344, 457, { size: 44, font: 'head', align: 'center', base: 'middle', color: PAL.michi, max: 190 });
+    const men = p.world.seats.filter((q) => q.on === 1).length;
+    this.ui.button(c, 'share', 'リンクを送る', 82, 506, 176, 52, () => this.share(), { size: 21 });
+    this.ui.button(c, 'close', men > 1 ? `とじる(${men}人いる)` : 'とじる', 282, 506, 176, 52, () => (this.bigQr = false), { color: PAL.michi, dark: PAL.michiD, size: 21 });
+    void v;
+  }
+  private share(): void {
+    const url = this.url;
+    const data = { title: 'ミチヅレ縁日', text: `部屋 ${this.room?.digits ?? ''}`, url };
+    if (navigator.share) return void navigator.share(data).catch(() => {});
+    void navigator.clipboard?.writeText(url).then(
+      () => tell('リンクを写しました', 'LINE などに貼って送ってください。', [['とじる', '', () => {}]]),
+      () => tell('このリンクを送ってください', url, [['とじる', '', () => {}]]),
+    );
+  }
+
+  // ───────── この端末だけの紙 ─────────
+  open(what: 'qr' | 'menu' | 'me'): void {
+    const p = this.room;
+    if (!p) return;
+    audio.sfx('ui_ok');
+    if (what === 'qr') return void (this.bigQr = true);
+    if (what === 'me') {
+      const me = this.v.me;
+      if (me >= 0) askMe(me as Seat, prefs.name, p.world.seats[me].look, (name, look) => (savePrefs({ name: name.trim(), hat: look.hat }), p.setMe({ name: name.trim() || this.v.names[me], look })));
+      return;
+    }
+    const box = sheet('設定');
+    box.append(
+      toggle('音を出す', 'この端末の音ぜんぶ', prefs.sound, (on) => (savePrefs({ sound: on }), audio.enable(on))),
+      toggle('曲と、みんなの音も出す', '同じ部屋では、1台だけにするときれいに聞こえる', this.v.loud, (on) => {
+        this.v.loud = on;
+        audio.music(on && p.ready ? musicOf(p.world) : null);
+      }),
+    );
+    if (p.ready && p.world.scene.t !== 'lobby' && p.host) box.append(htmlButton('やめて待合室へ戻る', '', () => (closeSheet(), this.touch.pick(PICK.ABORT)), 'ui_back'));
+    box.append(htmlButton(p.host && !this.solo ? '部屋を閉じる' : '部屋を出る', '', () => this.leave(), 'ui_back'), htmlButton('続ける', 'red', closeSheet));
+  }
+  /** 入れなかった・部屋が閉じたときの知らせ */
+  private watch(): void {
+    const p = this.room;
+    if (p) this.syncUrl();
+    if (!p || p.state !== 'failed' || this.said === p.reason) return;
+    this.said = p.reason;
+    const again = p.reason === 'build' ? ([['読み込み直す', 'red', () => location.reload()]] as [string, string, () => void][]) : [];
+    tell(p.reason === 'closed' ? '部屋が閉じました' : '入れませんでした', p.message, [...again, ['題名へ戻る', again.length ? '' : 'red', () => this.leave()]]);
+  }
+}
+
+/** 場面ごとの曲 */
+function musicOf(w: World): string | null {
+  const s = w.scene;
+  switch (s.t) {
+    case 'lobby': case 'list': return 'ennichi';
+    case 'how': case 'choose': case 'tie': return 'keidai';
+    case 'play': {
+      const d = stallOf(s.id);
+      return d?.music === undefined ? 'mini_fast' : d.music;
+    }
+    case 'result': return 'result';
+    default: return 'ending';
+  }
+}
+void STALLS;
+void BTN;
+void awake;
+void lerp;

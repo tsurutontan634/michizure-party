@@ -7,3 +7,4 @@ import './bake.ts';
 import './oonawa.ts';
 import './bon.ts';
 import './kingyo.ts';
+import './nyokki.ts';

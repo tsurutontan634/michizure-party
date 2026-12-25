@@ -442,7 +442,7 @@ export class Client {
     const hot = s?.t === 'play' && s.ph === 'play' ? (stallOf(s.id)?.hot?.(s.m, this.v.me) ?? 0) : 0;
     const moving = this.curtain > 0 || hot > 0 || s?.t === 'how' || s?.t === 'result';
     const k3 = touch.stick;
-    const is = [st.no, lostNo, p?.world?.n, s?.t, s?.t === 'play' ? s.ph : '', this.v.me, touch.held, k3 ? [k3.x0, k3.y0, k3.x, k3.y] : '', touch.pressing, sheetOpen()].join('|');
+    const is = [st.no, lostNo, s ? p!.world.n : -1, s?.t, s?.t === 'play' ? s.ph : '', this.v.me, touch.held, k3 ? [k3.x0, k3.y0, k3.x, k3.y] : '', touch.pressing, sheetOpen()].join('|');
     if (!moving && is === this.underOf && this.drawn % 30) {
       touch.hits.push(...this.underHits);
       return;
